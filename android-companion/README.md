@@ -1,20 +1,26 @@
-# Guerrilla Dash Companion 1.0
+# Guerrilla Dash Companion — native foundation
 
-An Android companion prototype to test whether keeping the phone panel awake at minimum brightness helps the Royal Enfield app's casting session remain active.
+This branch replaces the previous screen-dimming experiment. It does not dim the display, change brightness, or keep the screen awake.
 
-## Current features
-- Foreground ride-mode service with persistent Stop & Restore notification.
-- Saves brightness mode, brightness and screen timeout.
-- Sets manual minimum brightness and a long timeout.
-- Acquires a legacy screen-dim wake lock.
-- Restores saved display settings when stopped.
+## Current milestone (0.2.0)
+- Native Android app shell.
+- H.264 / AVC and H.265 / HEVC preference selector (stored locally).
+- Queries the phone's Android MediaCodec registry to show supported hardware/software encoders.
+- Opens Google Maps for destination selection.
+- Notification-listener settings shortcut for future media-session integration.
 
-## Limitations
-This does not keep the Royal Enfield app's private cast session alive by itself. It does not implement Tripper video encoding, transport, handshake, maps, routing or Android Auto projection. It does not truly lock the screen or disable touch. Test while stationary; accidental touches remain possible.
+## Not implemented yet
+This is not yet a working Tripper projection client. The following still need to be ported and validated:
+- Tripper discovery, pairing/authentication and Wi-Fi transport.
+- H.264 RTP packetization and the dash control channel.
+- Screen-off foreground streaming service and location updates.
+- Navigation map rendering and route/turn instructions on the dash.
+- Media controls, caller information and call actions.
 
-The key experiment is whether the official RE app continues to stream while the panel is kept awake at minimum brightness. If the app halts its own capture in this state, the next engineering milestone is protocol investigation and an independent projection sender, not a companion keep-alive claim.
+H.265 is a preference only at this milestone. A phone reporting HEVC encoder support does not prove the Tripper accepts HEVC. The HEVC RTP packetizer and receiver compatibility must be implemented/tested before that mode can be advertised as functional.
 
 ## Build
-Open this directory in Android Studio with JDK 17 and Android SDK 35. GitHub Actions builds a debug APK when this branch is pushed.
+Open GitHub Actions and download the `Guerrilla-Dash-Companion-debug-APK` artifact from a successful run of the companion workflow.
 
-Application ID: com.guerrilladash.companion
+## Safety
+Do not operate the phone while riding. Test all connection and projection behaviour while stationary. Navigation data and call/media access require explicit Android permissions and user configuration.
