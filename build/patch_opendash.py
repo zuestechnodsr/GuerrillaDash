@@ -367,8 +367,8 @@ nav.write_text(n)
 settings_file = base/"ui/screens/SettingsScreen.kt"
 settings_src = settings_file.read_text()
 settings_src = settings_src.replace(
-    '    onBack: () -> Unit,\\n) {',
-    '    onBack: () -> Unit,\\n    openWallpaper: Boolean = false,\\n) {',
+    '    onBack: () -> Unit,',
+    '    onBack: () -> Unit,\\n    openWallpaper: Boolean = false,',
     1
 )
 settings_src = settings_src.replace(
