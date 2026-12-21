@@ -134,7 +134,7 @@ if "import androidx.compose.material3.OutlinedTextField" not in p:
     marker = "import androidx.compose.material3.Text"
     if marker not in p:
         raise SystemExit("SettingsScreen.kt: material3 Text import anchor missing")
-    p = p.replace(marker, marker + "\\nimport androidx.compose.material3.OutlinedTextField", 1)
+    p = p.replace(marker, marker + "\nimport androidx.compose.material3.OutlinedTextField", 1)
 anchor = '    val ctx = LocalContext.current'
 if p.count(anchor) != 1:
     raise SystemExit("SettingsScreen.kt: context anchor mismatch")
