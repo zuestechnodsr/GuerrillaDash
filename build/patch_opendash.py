@@ -379,3 +379,47 @@ p = p.replace(
 # a distinct tab entry and displays the existing settings UI until wallpaper controls
 # are split into their own composable.
 settings_file.write_text(p)
+
+
+# Final navigation and More-page cleanup (keep the Login route only for explicit sign-out).
+# The app must launch straight into Home; no welcome/sign-in gate on cold start.
+nav_file = base/"ui/navigation/AppNavigation.kt"
+nav_src = nav_file.read_text()
+if 'startDestination = Screen.Login.route' in nav_src:
+    nav_src = nav_src.replace('startDestination = Screen.Login.route', 'startDestination = Screen.Home.route', 1)
+elif 'startDestination = Screen.Home.route' not in nav_src:
+    raise SystemExit("AppNavigation.kt: could not identify NavHost start destination")
+nav_file.write_text(nav_src)
+
+# Remove the three unwanted entries from More by matching their actual UI row blocks.
+settings_file = base/"ui/screens/SettingsScreen.kt"
+settings_src = settings_file.read_text()
+import re as _re
+
+# Remove the entire standalone updater card at the top of the More root page.
+settings_src, update_count = _re.subn(
+    r'(?ms)^\s*SettingsGroup\(padding\s*=\s*6\.dp\)\s*\{\s*MoreRow\(\s*OpenDashIcons\.Sync,\s*"Update from GitHub".*?^\s*\}\s*\n',
+    '',
+    settings_src,
+    count=1,
+)
+# Remove About and Changelog rows plus their adjacent dividers, regardless of whitespace.
+settings_src, about_count = _re.subn(
+    r'(?m)^\s*MoreRow\([^\n]*"About"[^\n]*\)\s*\n(?:\s*SettingsDivider\([^\n]*\)\s*\n)?',
+    '',
+    settings_src,
+    count=1,
+)
+settings_src, changelog_count = _re.subn(
+    r'(?m)^\s*MoreRow\([^\n]*"Changelog"[^\n]*\)\s*\n(?:\s*SettingsDivider\([^\n]*\)\s*\n)?',
+    '',
+    settings_src,
+    count=1,
+)
+if about_count != 1 or changelog_count != 1:
+    raise SystemExit(
+        f"More cleanup did not match exactly once (About={about_count}, Changelog={changelog_count})"
+    )
+# Remove stale updater state/imports if no longer used.
+settings_src = settings_src.replace('    var updateMessage by remember { mutableStateOf<String?>(null) }\n', '')
+settings_file.write_text(settings_src)
