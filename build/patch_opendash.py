@@ -220,7 +220,7 @@ settings.write_text(p)
 
 home = base/"ui/screens/HomeScreen.kt"
 h = home.read_text()
-h_anchor = '        Eyebrow("Daikichi", Modifier.padding(bottom = 8.dp, start = 4.dp))'
+h_anchor = '        Eyebrow("GRR Console", Modifier.padding(bottom = 8.dp, start = 4.dp))'
 if h.count(h_anchor) != 1:
     raise SystemExit("HomeScreen.kt: brand eyebrow anchor mismatch")
 h = h.replace(h_anchor, '''        Eyebrow(appDisplayName, Modifier.padding(bottom = 8.dp, start = 4.dp))''', 1)
