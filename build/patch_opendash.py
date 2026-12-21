@@ -556,36 +556,16 @@ if "composable(Screen.Wallpaper.route)" not in nav_text or "WallpaperScreen(vm =
 nav_path.write_text(nav_text)
 
 
-# Daikichi ride-console pass: wide map viewport and electric-blue controls.
+# Daikichi Dash styling: retain the circular map viewport and align controls with Home cards.
 dash_file = base/"ui/screens/DashScreen.kt"
 dash_src = dash_file.read_text()
-dash_src = dash_src.replace(
-    '''                Modifier
-                        .size(300.dp)
-                        .clip(RoundedCornerShape(percent = 50))
-                        .background(Brush.radialGradient(listOf(GoldGlow, Color.Transparent), radius = 200f))''',
-    '''                Modifier
-                        .fillMaxWidth()
-                        .height(300.dp)
-                        .clip(RoundedCornerShape(30.dp))
-                        .background(Brush.radialGradient(listOf(Color(0x3362C5FF), Color.Transparent), radius = 520f))'''
-)
-dash_src = dash_src.replace(
-    '''                    .size(272.dp)
-                    .clip(CircleShape)
-                    .border(6.dp, Color(0xFF0D0F10), CircleShape)
-                    .border(2.dp, Line2, CircleShape),''',
-    '''                    .fillMaxWidth()
-                    .height(286.dp)
-                    .clip(RoundedCornerShape(26.dp))
-                    .border(1.dp, Color(0xFF334252), RoundedCornerShape(26.dp)),'''
-)
+# Keep the original circular map and its streaming behaviour unchanged.
+# Replace the old gold/brown accent treatment with the Home screen's electric blue.
 dash_src = dash_src.replace('GoldGlow', 'Color(0x3362C5FF)')
 dash_src = dash_src.replace('GoldTint2', 'Color(0x5562C5FF)')
 dash_src = dash_src.replace('GoldTint', 'Color(0x1F62C5FF)')
 dash_src = dash_src.replace('Gold', 'Color(0xFF62C5FF)')
 dash_src = dash_src.replace('Color(0xFF0D0F10)', 'Color(0xFF080D16)')
-dash_src = dash_src.replace('''        // Circular viewport with streaming aura''', '''        // Wide rectangular Tripper viewport with a subtle blue live aura''')
 dash_file.write_text(dash_src)
 
 # Wallpaper picker: show the crop boundary as a curved arch, matching the Settings preview.
