@@ -340,7 +340,7 @@ if 'object Wallpaper : Screen("wallpaper")' not in n:
     n = n.replace('    object Settings : Screen("settings")',
                   '    object Wallpaper : Screen("wallpaper")\\n    object Settings : Screen("settings")')
 n = n.replace('    NavTab(Screen.Home, OpenDashIcons.Home, "Home"),\\n    NavTab(Screen.Settings, OpenDashIcons.Gear, "More"),',
-              '    NavTab(Screen.Home, OpenDashIcons.Home, "Home"),\\n    NavTab(Screen.Wallpaper, OpenDashIcons.Image, "Wallpaper"),\\n    NavTab(Screen.Settings, OpenDashIcons.Gear, "More"),')
+              '    NavTab(Screen.Home, OpenDashIcons.Home, "Home"),\\n    NavTab(Screen.Wallpaper, OpenDashIcons.Dash, "Wallpaper"),\\n    NavTab(Screen.Settings, OpenDashIcons.Gear, "More"),')
 if 'composable(Screen.Wallpaper.route)' not in n:
     anchor = '                composable(Screen.Settings.route) {'
     if anchor not in n:
