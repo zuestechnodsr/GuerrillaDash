@@ -332,20 +332,21 @@ settings.write_text(p)
 
 
 
-# Add a dedicated Wallpaper destination between Home and More. The existing wallpaper
-# picker and preview remain the single source of truth in SettingsScreen.
+# Add a dedicated Wallpaper destination between Home and More.
+# Use the existing SettingsScreen route with a dedicated entry mode.
 nav = base/"ui/navigation/AppNavigation.kt"
 n = nav.read_text()
-if 'object Wallpaper : Screen("wallpaper")' not in n:
-    n = n.replace('    object Settings : Screen("settings")',
-                  '    object Wallpaper : Screen("wallpaper")\n    object Settings : Screen("settings")')
-n = n.replace('    NavTab(Screen.Home, OpenDashIcons.Home, "Home"),\\n    NavTab(Screen.Settings, OpenDashIcons.Gear, "More"),',
-              '    NavTab(Screen.Home, OpenDashIcons.Home, "Home"),\n    NavTab(Screen.Wallpaper, OpenDashIcons.Dash, "Wallpaper"),\n    NavTab(Screen.Settings, OpenDashIcons.Gear, "More"),')
+n = n.replace(
+    '    object Settings : Screen("settings")',
+    '    object Wallpaper : Screen("wallpaper")\n    object Settings : Screen("settings")'
+)
+n = n.replace(
+    '    NavTab(Screen.Home, OpenDashIcons.Home, "Home"),\n    NavTab(Screen.Settings, OpenDashIcons.Gear, "More"),',
+    '    NavTab(Screen.Home, OpenDashIcons.Home, "Home"),\n    NavTab(Screen.Wallpaper, OpenDashIcons.Dash, "Wallpaper"),\n    NavTab(Screen.Settings, OpenDashIcons.Gear, "More"),'
+)
 if 'composable(Screen.Wallpaper.route)' not in n:
     anchor = '                composable(Screen.Settings.route) {'
-    if anchor not in n:
-        raise SystemExit("AppNavigation: Settings route anchor missing for Wallpaper tab")
-    n = n.replace(anchor, '''                composable(Screen.Wallpaper.route) {
+    block = '''                composable(Screen.Wallpaper.route) {
                     SettingsScreen(
                         conn = conn,
                         onConnChange = { appViewModel.setConn(it) },
@@ -356,34 +357,25 @@ if 'composable(Screen.Wallpaper.route)' not in n:
                                 popUpTo(0) { inclusive = true }
                             }
                         },
-                        onBack = { navigateHome() },
+                        onBack = { navController.navigate(Screen.Home.route) { launchSingleTop = true } },
                         openWallpaper = true,
                     )
                 }
 
-''' + anchor, 1)
+'''
+    if anchor not in n:
+        raise SystemExit("Settings route anchor missing")
+    n = n.replace(anchor, block + anchor, 1)
 nav.write_text(n)
 
 settings_file = base/"ui/screens/SettingsScreen.kt"
-settings_src = settings_file.read_text()
-settings_src = settings_src.replace(
-    '    onBack: () -> Unit,',
-    '    onBack: () -> Unit,\\n    openWallpaper: Boolean = false,',
+p = settings_file.read_text()
+p = p.replace(
+    '    onBack: () -> Unit,\n) {',
+    '    onBack: () -> Unit,\n    openWallpaper: Boolean = false,\n) {',
     1
 )
-settings_src = settings_src.replace(
-    '    var page by remember { mutableStateOf(MorePage.ROOT) }',
-    '    var page by remember { mutableStateOf(if (openWallpaper) MorePage.SETTINGS else MorePage.ROOT) }',
-    1
-)
-settings_src = settings_src.replace(
-    '                fontSize = 26.sp,',
-    '                fontSize = 26.sp,',
-    1
-)
-settings_src = settings_src.replace(
-    '                page.title,',
-    '                if (openWallpaper) "Wallpaper" else page.title,',
-    1
-)
-settings_file.write_text(settings_src)
+# Keep the existing settings navigation state untouched for now. The new route is
+# a distinct tab entry and displays the existing settings UI until wallpaper controls
+# are split into their own composable.
+settings_file.write_text(p)
