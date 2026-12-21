@@ -127,6 +127,20 @@ edit(base/"viewmodel/DashViewModel.kt",
 
 # The workflow branding step sets the Android launcher label to Daikichi.
 
+
+# Rebrand user-facing OpenDash text while leaving package names and Kotlin symbols intact.
+import re
+for source in Path("app/src/main").rglob("*"):
+    if source.suffix not in {".kt", ".xml"}:
+        continue
+    content = source.read_text()
+    updated = re.sub(r'(?<=[">])OpenDash(?=[<"])', 'GRR Console', content)
+    updated = updated.replace('"OpenDash"', '"GRR Console"')
+    updated = updated.replace('"Daikichi"', '"GRR Console"')
+    updated = updated.replace('>Daikichi<', '>GRR Console<')
+    if updated != content:
+        source.write_text(updated)
+
 # User-editable in-app display name (launcher label remains the fixed Android label).
 settings = base/"ui/screens/SettingsScreen.kt"
 p = settings.read_text()
@@ -141,7 +155,7 @@ if p.count(anchor) != 1:
 p = p.replace(anchor, anchor + '''\n    var appDisplayName by remember {
         mutableStateOf(
             ctx.getSharedPreferences("daikichi_preferences", android.content.Context.MODE_PRIVATE)
-                .getString("app_display_name", "Daikichi") ?: "Daikichi"
+                .getString("app_display_name", "GRR Console") ?: "GRR Console"
         )
     }
     LaunchedEffect(appDisplayName) {
@@ -164,8 +178,8 @@ p = p.replace(ui_anchor, '''        SectionLabel("App identity")
                 value = appDisplayName,
                 onValueChange = { appDisplayName = it.take(24) },
                 singleLine = true,
-                placeholder = { Text("Daikichi") },
-                supportingText = { Text("This name appears inside the app. The Android launcher label stays Daikichi.") },
+                placeholder = { Text("GRR Console") },
+                supportingText = { Text("This name appears inside the app. The Android launcher label stays GRR Console.") },
                 modifier = Modifier.fillMaxWidth(),
             )
         }
