@@ -10,6 +10,117 @@ def edit(path, old, new, count=1):
 
 base = Path("app/src/main/java/com/example/opendash")
 
+
+# Fresh ride-first home UI for Daikichi.
+(base/"ui/screens/HomeScreen.kt").write_text(r"""package com.example.opendash.ui.screens
+import android.content.Context
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.opendash.data.VehicleStore
+import com.example.opendash.ui.theme.*
+import com.example.opendash.viewmodel.ConnectionState
+import com.example.opendash.viewmodel.RidesViewModel
+import com.example.opendash.viewmodel.RouteViewModel
+
+@Composable
+fun HomeScreen(conn: ConnectionState, onNavigate: (String) -> Unit,
+    routeViewModel: RouteViewModel = viewModel(), ridesViewModel: RidesViewModel = viewModel()) {
+    val saved by routeViewModel.saved.collectAsState()
+    val rides by ridesViewModel.rides.collectAsState()
+    val vehicles by VehicleStore.vehicles.collectAsState()
+    val activeId by VehicleStore.activeVehicleId.collectAsState()
+    val vehicle = vehicles.firstOrNull { it.id == activeId }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val appName = remember { context.getSharedPreferences("daikichi_preferences", Context.MODE_PRIVATE).getString("app_display_name", "Daikichi") ?: "Daikichi" }
+    val (status, detail) = when(conn) {
+        ConnectionState.Connected -> "CONNECTED" to "Live link to Tripper Dash"
+        ConnectionState.Searching -> "CONNECTING" to "Searching for your Tripper Dash"
+        ConnectionState.Offline -> "OFFLINE" to "Your dash is not detected"
+    }
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
+        .verticalScroll(rememberScrollState()).padding(horizontal=20.dp, vertical=18.dp),
+        verticalArrangement=Arrangement.spacedBy(18.dp)) {
+        Column(verticalArrangement=Arrangement.spacedBy(5.dp)) {
+            Text(appName.uppercase(), color=MaterialTheme.colorScheme.primary, fontSize=12.sp, fontWeight=FontWeight.Bold, letterSpacing=2.sp)
+            Text("Your ride, in focus.", color=MaterialTheme.colorScheme.onBackground, fontSize=28.sp, fontWeight=FontWeight.Bold)
+            Text("GUERRILLA 450  /  TRIPPER DASH", color=MaterialTheme.colorScheme.onSurfaceVariant, fontSize=11.sp, letterSpacing=1.4.sp)
+        }
+        Card(shape=RoundedCornerShape(28.dp), colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surfaceContainerHigh)) {
+            Column(Modifier.padding(22.dp), verticalArrangement=Arrangement.spacedBy(14.dp)) {
+                Text("TRIPPER STATUS", color=MaterialTheme.colorScheme.onSurfaceVariant, fontSize=11.sp, fontWeight=FontWeight.Bold, letterSpacing=1.5.sp)
+                Text(status, color=MaterialTheme.colorScheme.primary, fontSize=24.sp, fontWeight=FontWeight.Black)
+                Text(detail, color=MaterialTheme.colorScheme.onSurfaceVariant, fontSize=14.sp)
+                Text(vehicle?.title ?: "Royal Enfield Guerrilla 450", color=MaterialTheme.colorScheme.onSurface, fontWeight=FontWeight.SemiBold)
+                Row(horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+                    Button(onClick={onNavigate("dash")}, modifier=Modifier.weight(1f), shape=RoundedCornerShape(15.dp)) { Text(if(conn==ConnectionState.Connected) "Open dash" else "Connect dash") }
+                    OutlinedButton(onClick={onNavigate("route")}, modifier=Modifier.weight(1f), shape=RoundedCornerShape(15.dp)) { Text("Navigate") }
+                }
+            }
+        }
+        Text("QUICK ACCESS", color=MaterialTheme.colorScheme.onSurfaceVariant, fontSize=11.sp, fontWeight=FontWeight.Bold, letterSpacing=1.5.sp)
+        Row(horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+            QuickTile("Plan a ride","Choose a destination",Modifier.weight(1f)){onNavigate("route")}
+            QuickTile("Dash display","Connection and stream",Modifier.weight(1f)){onNavigate("dash")}
+        }
+        Row { Text("SAVED PLACES",Modifier.weight(1f),color=MaterialTheme.colorScheme.onSurfaceVariant,fontSize=11.sp,fontWeight=FontWeight.Bold,letterSpacing=1.5.sp); Text(saved.size.toString(),color=MaterialTheme.colorScheme.primary,fontWeight=FontWeight.Bold) }
+        Card(shape=RoundedCornerShape(22.dp),colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surfaceContainer)) {
+            if(saved.isEmpty()) Column(Modifier.padding(18.dp),verticalArrangement=Arrangement.spacedBy(5.dp)) {
+                Text("No saved destinations",color=MaterialTheme.colorScheme.onSurface,fontWeight=FontWeight.SemiBold)
+                Text("Share a place from Google Maps and save it here for your next ride.",color=MaterialTheme.colorScheme.onSurfaceVariant,fontSize=13.sp)
+            } else Column(Modifier.padding(8.dp)) { saved.take(4).forEach { place ->
+                Column(Modifier.fillMaxWidth().clickable{routeViewModel.selectSaved(place);onNavigate("route")}.padding(12.dp)) {
+                    Text(place.name,color=MaterialTheme.colorScheme.onSurface,fontWeight=FontWeight.SemiBold)
+                    Text(place.note.ifBlank{"%.4f, %.4f".format(place.lat,place.lng)},color=MaterialTheme.colorScheme.onSurfaceVariant,fontSize=12.sp)
+                }
+            } }
+        }
+        Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically) {
+            Text("RECENT RIDES",Modifier.weight(1f),color=MaterialTheme.colorScheme.onSurfaceVariant,fontSize=11.sp,fontWeight=FontWeight.Bold,letterSpacing=1.5.sp)
+            if(rides.isNotEmpty()) Text("VIEW ALL",color=MaterialTheme.colorScheme.primary,fontSize=11.sp,fontWeight=FontWeight.Bold,modifier=Modifier.clickable{onNavigate("rides")})
+        }
+        Card(shape=RoundedCornerShape(22.dp),colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surfaceContainer)) {
+            if(rides.isEmpty()) Text("Your ride history will appear here after your first connected ride.",Modifier.padding(18.dp),color=MaterialTheme.colorScheme.onSurfaceVariant,fontSize=13.sp)
+            else Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) { rides.take(3).forEach { ride -> Text("%.1f km  ·  %d min".format(ride.distanceKm,ride.durationSec/60),color=MaterialTheme.colorScheme.onSurface,fontWeight=FontWeight.SemiBold) } }
+        }
+        Spacer(Modifier.height(10.dp))
+    }
+}
+@Composable private fun QuickTile(title:String,subtitle:String,modifier:Modifier,onClick:()->Unit) {
+    Card(modifier.clickable(onClick=onClick),shape=RoundedCornerShape(22.dp),colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surfaceContainerHigh)) {
+        Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+            Text("↗",color=MaterialTheme.colorScheme.primary,fontSize=22.sp,fontWeight=FontWeight.Bold)
+            Text(title,color=MaterialTheme.colorScheme.onSurface,fontWeight=FontWeight.Bold)
+            Text(subtitle,color=MaterialTheme.colorScheme.onSurfaceVariant,fontSize=12.sp)
+        }
+    }
+}
+""")
+
+# Remove the updater, About and Changelog from the Settings landing page.
+sf = base/"ui/screens/SettingsScreen.kt"
+ss = sf.read_text()
+ss = ss.replace('    ABOUT("About"),\\n','').replace('    CHANGELOG("Changelog"),\\n','')
+a = ss.find('            SettingsGroup(padding = 6.dp) {\\n                MoreRow(\\n                    OpenDashIcons.Sync,')
+if a >= 0:
+    b = ss.find('\\n            SectionLabel("General")',a)
+    ss = ss[:a] + ss[b+1:]
+ss = ss.replace('                MoreRow(OpenDashIcons.Dash, "About", "OpenDash v\${BuildConfig.VERSION_NAME}", onClick = { page = MorePage.ABOUT })\\n                SettingsDivider(Modifier.padding(horizontal = 6.dp))\\n','')
+ss = ss.replace('                MoreRow(OpenDashIcons.Cal, "Changelog", "1.3 stable: expressive UI, themes, vehicles, garage", last = true, onClick = { page = MorePage.CHANGELOG })\\n','')
+ss = ss.replace('                MoreRow(OpenDashIcons.Flag, "License", "Open source notices", onClick = { page = MorePage.LICENSE })','                MoreRow(OpenDashIcons.Flag, "License", "Open source notices", last = true, onClick = { page = MorePage.LICENSE })')
+ss = ss.replace('ROOT("More"),','ROOT("Settings"),').replace('    var updateMessage by remember { mutableStateOf<String?>(null) }\\n','')
+sf.write_text(ss)
+
 # Navigation shell: keep Home + More only; Route and Dash remain reachable from Home.
 edit(base/"ui/navigation/AppNavigation.kt",
 '''    NavTab(Screen.Home,   OpenDashIcons.Home,    "Home"),
