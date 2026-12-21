@@ -1,0 +1,26 @@
+name: Build Guerrilla Dash Companion APK
+on:
+  workflow_dispatch:
+  push:
+    branches: [ companion-app-bootstrap ]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: android-companion
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Build debug APK
+        run: gradle assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Guerrilla-Dash-Companion-debug-APK
+          path: android-companion/app/build/outputs/apk/debug/*.apk
