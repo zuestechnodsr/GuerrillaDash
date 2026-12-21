@@ -423,3 +423,134 @@ if about_count != 1 or changelog_count != 1:
 # Remove stale updater state/imports if no longer used.
 settings_src = settings_src.replace('    var updateMessage by remember { mutableStateOf<String?>(null) }\n', '')
 settings_file.write_text(settings_src)
+
+
+# Dedicated Wallpaper picker screen (separate from More / Settings).
+wallpaper_screen = base/"ui/screens/WallpaperScreen.kt"
+wallpaper_screen.write_text(r"""package com.example.opendash.ui.screens
+
+import android.graphics.BitmapFactory
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.opendash.data.DashWallpaperKind
+import com.example.opendash.data.DashWallpaperPaths
+import com.example.opendash.viewmodel.DashViewModel
+
+@Composable
+fun WallpaperScreen(vm: DashViewModel = viewModel()) {
+    val ui by vm.ui.collectAsState()
+    val preview = remember(ui.wallpaperPath, ui.wallpaperKind) {
+        ui.wallpaperPath?.takeIf { ui.wallpaperKind != DashWallpaperKind.VIDEO }
+            ?.let { BitmapFactory.decodeFile(it)?.asImageBitmap() }
+    }
+    val picker = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickMultipleVisualMedia(DashWallpaperPaths.MAX_SLOTS)
+    ) { uris ->
+        when (uris.size) {
+            0 -> Unit
+            1 -> vm.setWallpaperFromUri(uris.first())
+            else -> vm.addWallpapersFromUris(uris)
+        }
+    }
+    Column(
+        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
+            .padding(horizontal = 18.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("PERSONALISE YOUR DASH", color = MaterialTheme.colorScheme.primary,
+                fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
+            Text("Wallpaper", color = MaterialTheme.colorScheme.onBackground,
+                fontSize = 28.sp, fontWeight = FontWeight.Bold)
+            Text("Choose the image or video shown on your Tripper idle screen.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
+        }
+        Card(shape = RoundedCornerShape(26.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
+            Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (preview != null) {
+                    Image(preview, contentDescription = "Current dash wallpaper",
+                        modifier = Modifier.fillMaxWidth().height(210.dp).clip(RoundedCornerShape(18.dp)),
+                        contentScale = ContentScale.Crop)
+                } else {
+                    Box(Modifier.fillMaxWidth().height(210.dp).clip(RoundedCornerShape(18.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainer),
+                        contentAlignment = Alignment.Center) {
+                        Text(if (ui.wallpaperPath == null) "Default Tripper display" else "Video wallpaper selected",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(if (ui.wallpaperPath == null) "No custom wallpaper" else "Wallpaper " + (ui.wallpaperGalleryIndex + 1) + " of " + ui.wallpaperGalleryCount,
+                            color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
+                        Text("Up to 5 images, GIFs or videos", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                    }
+                    if (ui.wallpaperGalleryCount > 1) {
+                        TextButton(onClick = { vm.cycleWallpaperFromSettings(-1) }) { Text("‹") }
+                        TextButton(onClick = { vm.cycleWallpaperFromSettings(1) }) { Text("›") }
+                    }
+                }
+                Button(onClick = {
+                    picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
+                }, modifier = Modifier.fillMaxWidth(), enabled = !ui.wallpaperSaving) {
+                    Text(if (ui.wallpaperSaving) "Saving…" else "Choose wallpaper")
+                }
+                if (ui.wallpaperPath != null) {
+                    OutlinedButton(onClick = { vm.clearWallpaper() },
+                        modifier = Modifier.fillMaxWidth(), enabled = !ui.wallpaperSaving) {
+                        Text("Remove current wallpaper")
+                    }
+                }
+                ui.wallpaperError?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp) }
+            }
+        }
+        Text("Changes are saved for the next idle screen. Swipe or use the arrows to cycle through saved media.",
+            color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+    }
+}
+""")
+
+# Route the Wallpaper tab to its own picker, never to the More/Settings screen.
+nav_path = base/"ui/navigation/AppNavigation.kt"
+nav_text = nav_path.read_text()
+nav_text = nav_text.replace(
+    '''                composable(Screen.Wallpaper.route) {
+                    SettingsScreen(
+                        conn = conn,
+                        onConnChange = { appViewModel.setConn(it) },
+                        authViewModel = authViewModel,
+                        dashViewModel = dashViewModel,
+                        onSignedOut = {
+                            navController.navigate(Screen.Login.route) {
+                                popUpTo(0) { inclusive = true }
+                            }
+                        },
+                        onBack = { navController.navigate(Screen.Home.route) { launchSingleTop = true } },
+                        openWallpaper = true,
+                    )
+                }''',
+    '''                composable(Screen.Wallpaper.route) {
+                    WallpaperScreen(vm = dashViewModel)
+                }'''
+)
+if "composable(Screen.Wallpaper.route)" not in nav_text or "WallpaperScreen(vm = dashViewModel)" not in nav_text:
+    raise SystemExit("Dedicated Wallpaper route was not installed")
+nav_path.write_text(nav_text)
