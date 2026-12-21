@@ -125,11 +125,7 @@ edit(base/"viewmodel/DashViewModel.kt",
                 }
                 delay(1000L / targetFps)''')
 
-# Update visible brand strings without changing the package namespace.
-edit(Path("app/src/main/res/values/strings.xml"),
-'''<string name="app_name">OpenDash</string>''',
-'''<string name="app_name">Guerrilla Dash</string>''')
-
+# The workflow branding step sets the Android launcher label to Daikichi.
 
 # User-editable in-app display name (launcher label remains the fixed Android label).
 settings = base/"ui/screens/SettingsScreen.kt"
