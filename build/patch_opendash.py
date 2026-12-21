@@ -156,6 +156,9 @@ theme_list = """val OpenDashThemeVariants = listOf(
     OpenDashThemeVariant("Apex Red", "Apex Red · racing red and charcoal", listOf(0xFF110B0D, 0xFF281619, 0xFF62323A, 0xFFC52E43, 0xFFFF6677, 0xFFFFF0F1).map(::Color)),
     OpenDashThemeVariant("Apex Black", "Apex Black · stealth black and red", listOf(0xFF08090B, 0xFF1A1D22, 0xFF41464E, 0xFF9D3543, 0xFFE65B68, 0xFFF0F2F5).map(::Color)),
     OpenDashThemeVariant("Apex Green", "Apex Green · deep green and acid lime", listOf(0xFF09100D, 0xFF17271E, 0xFF3E5D48, 0xFF7AAB43, 0xFFD1F36B, 0xFFF4F8EA).map(::Color)),
+    OpenDashThemeVariant("Yellow Ribbon · Legacy", "Discontinued Flash colour · yellow, black and purple", listOf(0xFF100D08, 0xFF30230A, 0xFF80610C, 0xFFE8C21A, 0xFFB38AE8, 0xFFFFF4CF).map(::Color)),
+    OpenDashThemeVariant("Gold Dip · Legacy", "Discontinued Dash colour · red and gold", listOf(0xFF140B0A, 0xFF321713, 0xFF74402A, 0xFFB72E24, 0xFFE0B64C, 0xFFFFEAC2).map(::Color)),
+    OpenDashThemeVariant("Playa Black · Legacy", "Discontinued Dash / Analogue colour · black with red and gold graphics", listOf(0xFF08090B, 0xFF191B20, 0xFF41434A, 0xFF9C3034, 0xFFE0B64C, 0xFFF2E9DA).map(::Color)),
 )
 """
 theme_src = theme_src[:start] + theme_list + theme_src[end:]
