@@ -141,6 +141,27 @@ for source in Path("app/src/main").rglob("*"):
     if updated != content:
         source.write_text(updated)
 
+
+# Replace the upstream theme palette with the current Guerrilla 450 colourways.
+theme_file = base/"ui/theme/Theme.kt"
+theme_src = theme_file.read_text()
+start = theme_src.index("val OpenDashThemeVariants = listOf(")
+end = theme_src.index("\\nobject OpenDashThemeController", start)
+theme_list = """val OpenDashThemeVariants = listOf(
+    OpenDashThemeVariant("Brava Blue", "Brava Blue · glacier white and electric blue", listOf(0xFF080D16, 0xFF142235, 0xFF36536E, 0xFF2586D8, 0xFF65C5FF, 0xFFEAF5FF).map(::Color)),
+    OpenDashThemeVariant("Twilight Blue", "Twilight Blue · midnight blue and champagne", listOf(0xFF0A101B, 0xFF182638, 0xFF46576B, 0xFF477FAE, 0xFFB5CFE5, 0xFFF0F4F8).map(::Color)),
+    OpenDashThemeVariant("Shadow Ash", "Shadow Ash · muted olive and graphite", listOf(0xFF0C100E, 0xFF1D2822, 0xFF46584A, 0xFF708C68, 0xFFB2C99A, 0xFFF0F4EB).map(::Color)),
+    OpenDashThemeVariant("Peix Bronze", "Peix Bronze · bronze and warm metal", listOf(0xFF120F0C, 0xFF2B2119, 0xFF69503A, 0xFFB47B43, 0xFFE3B77C, 0xFFFFF2E2).map(::Color)),
+    OpenDashThemeVariant("Smoke Silver", "Smoke Silver · cool silver and carbon", listOf(0xFF0B0D10, 0xFF20252B, 0xFF59616A, 0xFF9AA6B2, 0xFFDCE4EB, 0xFFF5F7FA).map(::Color)),
+    OpenDashThemeVariant("Apex Red", "Apex Red · racing red and charcoal", listOf(0xFF110B0D, 0xFF281619, 0xFF62323A, 0xFFC52E43, 0xFFFF6677, 0xFFFFF0F1).map(::Color)),
+    OpenDashThemeVariant("Apex Black", "Apex Black · stealth black and red", listOf(0xFF08090B, 0xFF1A1D22, 0xFF41464E, 0xFF9D3543, 0xFFE65B68, 0xFFF0F2F5).map(::Color)),
+    OpenDashThemeVariant("Apex Green", "Apex Green · deep green and acid lime", listOf(0xFF09100D, 0xFF17271E, 0xFF3E5D48, 0xFF7AAB43, 0xFFD1F36B, 0xFFF4F8EA).map(::Color)),
+)
+"""
+theme_src = theme_src[:start] + theme_list + theme_src[end:]
+theme_src = theme_src.replace('it.name == "Hanle Black"', 'it.name == "Brava Blue"')
+theme_file.write_text(theme_src)
+
 # User-editable in-app display name (launcher label remains the fixed Android label).
 settings = base/"ui/screens/SettingsScreen.kt"
 p = settings.read_text()
@@ -160,7 +181,7 @@ p = p.replace(anchor, anchor + '''\n    var appDisplayName by remember {
     }
     LaunchedEffect(appDisplayName) {
         ctx.getSharedPreferences("daikichi_preferences", android.content.Context.MODE_PRIVATE)
-            .edit().putString("app_display_name", appDisplayName.trim().ifBlank { "Daikichi" }).apply()
+            .edit().putString("app_display_name", appDisplayName.trim().ifBlank { "GRR Console" }).apply()
     }
 ''', 1)
 ui_anchor = '        SectionLabel("Theming")'
@@ -200,7 +221,7 @@ h = h.replace(h_state_anchor, h_state_anchor + '''\n    val appContext = android
     val appDisplayName by remember {
         mutableStateOf(
             appContext.getSharedPreferences("daikichi_preferences", android.content.Context.MODE_PRIVATE)
-                .getString("app_display_name", "Daikichi") ?: "Daikichi"
+                .getString("app_display_name", "GRR Console") ?: "GRR Console"
         )
     }
 ''', 1)
