@@ -129,3 +129,65 @@ edit(base/"viewmodel/DashViewModel.kt",
 edit(Path("app/src/main/res/values/strings.xml"),
 '''<string name="app_name">OpenDash</string>''',
 '''<string name="app_name">Guerrilla Dash</string>''')
+
+
+# User-editable in-app display name (launcher label remains the fixed Android label).
+settings = base/"ui/screens/SettingsScreen.kt"
+p = settings.read_text()
+imports = "import androidx.compose.material3.Text\\n"
+if "import androidx.compose.material3.OutlinedTextField" not in p:
+    if imports not in p:
+        raise SystemExit("SettingsScreen.kt: material3 Text import anchor missing")
+    p = p.replace(imports, imports + "import androidx.compose.material3.OutlinedTextField\\n", 1)
+anchor = '    val ctx = LocalContext.current\\n'
+if p.count(anchor) != 1:
+    raise SystemExit("SettingsScreen.kt: context anchor mismatch")
+p = p.replace(anchor, anchor + '''    var appDisplayName by remember {
+        mutableStateOf(
+            ctx.getSharedPreferences("daikichi_preferences", android.content.Context.MODE_PRIVATE)
+                .getString("app_display_name", "Daikichi") ?: "Daikichi"
+        )
+    }
+    LaunchedEffect(appDisplayName) {
+        ctx.getSharedPreferences("daikichi_preferences", android.content.Context.MODE_PRIVATE)
+            .edit().putString("app_display_name", appDisplayName.trim().ifBlank { "Daikichi" }).apply()
+    }
+''', 1)
+ui_anchor = '        SectionLabel("Theming")\\n'
+if p.count(ui_anchor) != 1:
+    raise SystemExit("SettingsScreen.kt: theming section anchor mismatch")
+p = p.replace(ui_anchor, '''        SectionLabel("App identity")
+        SettingsGroup(padding = 12.dp) {
+            Text(
+                "App name",
+                color = MaterialTheme.colorScheme.onSurface,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+            OutlinedTextField(
+                value = appDisplayName,
+                onValueChange = { appDisplayName = it.take(24) },
+                singleLine = true,
+                placeholder = { Text("Daikichi") },
+                supportingText = { Text("This name appears inside the app. The Android launcher label stays Daikichi.") },
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+
+''' + ui_anchor, 1)
+settings.write_text(p)
+
+home = base/"ui/screens/HomeScreen.kt"
+h = home.read_text()
+h_anchor = '        Eyebrow("OpenDash", Modifier.padding(bottom = 8.dp, start = 4.dp))'
+if h.count(h_anchor) != 1:
+    raise SystemExit("HomeScreen.kt: brand eyebrow anchor mismatch")
+h = h.replace(h_anchor, '''        val appDisplayName = remember {
+            androidx.compose.runtime.mutableStateOf(
+                androidx.compose.ui.platform.LocalContext.current
+                    .getSharedPreferences("daikichi_preferences", android.content.Context.MODE_PRIVATE)
+                    .getString("app_display_name", "Daikichi") ?: "Daikichi"
+            )
+        }
+        Eyebrow(appDisplayName.value, Modifier.padding(bottom = 8.dp, start = 4.dp))''', 1)
+home.write_text(h)
