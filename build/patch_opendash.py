@@ -135,10 +135,10 @@ if "import androidx.compose.material3.OutlinedTextField" not in p:
     if marker not in p:
         raise SystemExit("SettingsScreen.kt: material3 Text import anchor missing")
     p = p.replace(marker, marker + "\\nimport androidx.compose.material3.OutlinedTextField", 1)
-anchor = '    val ctx = LocalContext.current\\n'
+anchor = '    val ctx = LocalContext.current'
 if p.count(anchor) != 1:
     raise SystemExit("SettingsScreen.kt: context anchor mismatch")
-p = p.replace(anchor, anchor + '''    var appDisplayName by remember {
+p = p.replace(anchor, anchor + '''\n    var appDisplayName by remember {
         mutableStateOf(
             ctx.getSharedPreferences("daikichi_preferences", android.content.Context.MODE_PRIVATE)
                 .getString("app_display_name", "Daikichi") ?: "Daikichi"
@@ -149,7 +149,7 @@ p = p.replace(anchor, anchor + '''    var appDisplayName by remember {
             .edit().putString("app_display_name", appDisplayName.trim().ifBlank { "Daikichi" }).apply()
     }
 ''', 1)
-ui_anchor = '        SectionLabel("Theming")\\n'
+ui_anchor = '        SectionLabel("Theming")'
 if p.count(ui_anchor) != 1:
     raise SystemExit("SettingsScreen.kt: theming section anchor mismatch")
 p = p.replace(ui_anchor, '''        SectionLabel("App identity")
@@ -179,10 +179,10 @@ h_anchor = '        Eyebrow("OpenDash", Modifier.padding(bottom = 8.dp, start = 
 if h.count(h_anchor) != 1:
     raise SystemExit("HomeScreen.kt: brand eyebrow anchor mismatch")
 h = h.replace(h_anchor, '''        Eyebrow(appDisplayName, Modifier.padding(bottom = 8.dp, start = 4.dp))''', 1)
-h_state_anchor = '    val saved by routeViewModel.saved.collectAsState()\\n'
+h_state_anchor = '    val saved by routeViewModel.saved.collectAsState()'
 if h.count(h_state_anchor) != 1:
     raise SystemExit("HomeScreen.kt: state anchor mismatch")
-h = h.replace(h_state_anchor, h_state_anchor + '''    val appContext = androidx.compose.ui.platform.LocalContext.current
+h = h.replace(h_state_anchor, h_state_anchor + '''\n    val appContext = androidx.compose.ui.platform.LocalContext.current
     val appDisplayName by remember {
         mutableStateOf(
             appContext.getSharedPreferences("daikichi_preferences", android.content.Context.MODE_PRIVATE)
