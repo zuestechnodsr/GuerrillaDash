@@ -1,4 +1,4 @@
-name: Build GRR Console APK
+name: Build Daikichi APK
 
 on:
   workflow_dispatch:
@@ -12,7 +12,7 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout GRR Console project
+      - name: Checkout Daikichi project
         uses: actions/checkout@v4
 
       # Build from the complete, Apache-2.0-licensed OpenDash implementation.
@@ -24,12 +24,13 @@ jobs:
           ref: ed26faf78449a42eb9fc5934957e3e8feaa9839a
           path: upstream
 
-      - name: Brand the app as GRR Console
+      - name: Brand the app as Daikichi
         working-directory: upstream
         run: |
-          sed -i 's/applicationId = "com.opendash.app"/applicationId = "com.guerrilladash.companion"/' app/build.gradle.kts
-          sed -i 's/resValue("string", "app_name", "OpenDash")/resValue("string", "app_name", "GRR Console")/' app/build.gradle.kts
-          sed -i 's/<string name="app_name">OpenDash<\//<string name="app_name">GRR Console<\//' app/src/main/res/values/strings.xml
+          sed -i 's/applicationId = "com.opendash.app"/applicationId = "com.daikichi.guerrilla450"/' app/build.gradle.kts
+          sed -i 's/versionCode = 15/versionCode = 1/; s/versionName = "1.3"/versionName = "1.0"/; /applicationIdSuffix = ".mui3"/d; s/resValue("string", "app_name", "OpenDash")/resValue("string", "app_name", "Daikichi")/' app/build.gradle.kts
+          sed -i 's/resValue("string", "app_name", "OpenDash")/resValue("string", "app_name", "Daikichi")/' app/build.gradle.kts
+          sed -i 's/<string name="app_name">OpenDash<\//<string name="app_name">Daikichi<\//' app/src/main/res/values/strings.xml
 
       - name: Set up Java
         uses: actions/setup-java@v4
@@ -45,7 +46,7 @@ jobs:
           yes | /usr/local/lib/android/sdk/cmdline-tools/latest/bin/sdkmanager --licenses >/dev/null
           /usr/local/lib/android/sdk/cmdline-tools/latest/bin/sdkmanager "platforms;android-36" "build-tools;36.0.0"
 
-      - name: Apply GRR Console UI and performance profile
+      - name: Apply Daikichi UI and performance profile
         working-directory: upstream
         run: python3 ../build/patch_opendash.py
 
@@ -58,17 +59,17 @@ jobs:
         working-directory: upstream
         run: gradle assembleDebug
 
-      - name: Upload GRR Console APK
+      - name: Upload Daikichi APK
         uses: actions/upload-artifact@v4
         with:
-          name: GRR Console-Full-debug-APK
+          name: Daikichi-Full-debug-APK
           path: upstream/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
 
       - name: Upload upstream licence and notices
         uses: actions/upload-artifact@v4
         with:
-          name: GRR Console-OpenDash-Licence
+          name: Daikichi-OpenDash-Licence
           path: |
             upstream/LICENSE
             upstream/NOTICE
