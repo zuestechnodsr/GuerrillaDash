@@ -146,7 +146,7 @@ for source in Path("app/src/main").rglob("*"):
 theme_file = base/"ui/theme/Theme.kt"
 theme_src = theme_file.read_text()
 start = theme_src.index("val OpenDashThemeVariants = listOf(")
-end = theme_src.index("\\nobject OpenDashThemeController", start)
+end = theme_src.index("\nobject OpenDashThemeController", start)
 theme_list = """val OpenDashThemeVariants = listOf(
     OpenDashThemeVariant("Brava Blue", "Brava Blue · glacier white and electric blue", listOf(0xFF080D16, 0xFF142235, 0xFF36536E, 0xFF2586D8, 0xFF65C5FF, 0xFFEAF5FF).map(::Color)),
     OpenDashThemeVariant("Twilight Blue", "Twilight Blue · midnight blue and champagne", listOf(0xFF0A101B, 0xFF182638, 0xFF46576B, 0xFF477FAE, 0xFFB5CFE5, 0xFFF0F4F8).map(::Color)),
