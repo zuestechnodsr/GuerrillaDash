@@ -165,6 +165,13 @@ theme_src = theme_src[:start] + theme_list + theme_src[end:]
 theme_src = theme_src.replace('it.name == "Hanle Black"', 'it.name == "Brava Blue"')
 theme_file.write_text(theme_src)
 
+# Set the default vehicle profile to the user's Guerrilla 450.
+vehicle_store = base/"data/VehicleStore.kt"
+vehicle_src = vehicle_store.read_text()
+vehicle_src = vehicle_src.replace('title = "Himalayan 450"', 'title = "Guerrilla 450"')
+vehicle_src = vehicle_src.replace('ifBlank { "Motorcycle" }', 'ifBlank { "Guerrilla 450" }')
+vehicle_store.write_text(vehicle_src)
+
 # User-editable in-app display name (launcher label remains the fixed Android label).
 settings = base/"ui/screens/SettingsScreen.kt"
 p = settings.read_text()
@@ -179,12 +186,12 @@ if p.count(anchor) != 1:
 p = p.replace(anchor, anchor + '''\n    var appDisplayName by remember {
         mutableStateOf(
             ctx.getSharedPreferences("daikichi_preferences", android.content.Context.MODE_PRIVATE)
-                .getString("app_display_name", "GRR Console") ?: "GRR Console"
+                .getString("app_display_name", "Daikichi") ?: "Daikichi"
         )
     }
     LaunchedEffect(appDisplayName) {
         ctx.getSharedPreferences("daikichi_preferences", android.content.Context.MODE_PRIVATE)
-            .edit().putString("app_display_name", appDisplayName.trim().ifBlank { "GRR Console" }).apply()
+            .edit().putString("app_display_name", appDisplayName.trim().ifBlank { "Daikichi" }).apply()
     }
 ''', 1)
 ui_anchor = '        SectionLabel("Theming")'
@@ -202,7 +209,7 @@ p = p.replace(ui_anchor, '''        SectionLabel("App identity")
                 value = appDisplayName,
                 onValueChange = { appDisplayName = it.take(24) },
                 singleLine = true,
-                placeholder = { Text("GRR Console") },
+                placeholder = { Text("Daikichi") },
                 supportingText = { Text("This name appears inside the app. The Android launcher label stays GRR Console.") },
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -213,7 +220,7 @@ settings.write_text(p)
 
 home = base/"ui/screens/HomeScreen.kt"
 h = home.read_text()
-h_anchor = '        Eyebrow("GRR Console", Modifier.padding(bottom = 8.dp, start = 4.dp))'
+h_anchor = '        Eyebrow("Daikichi", Modifier.padding(bottom = 8.dp, start = 4.dp))'
 if h.count(h_anchor) != 1:
     raise SystemExit("HomeScreen.kt: brand eyebrow anchor mismatch")
 h = h.replace(h_anchor, '''        Eyebrow(appDisplayName, Modifier.padding(bottom = 8.dp, start = 4.dp))''', 1)
@@ -224,7 +231,7 @@ h = h.replace(h_state_anchor, h_state_anchor + '''\n    val appContext = android
     val appDisplayName by remember {
         mutableStateOf(
             appContext.getSharedPreferences("daikichi_preferences", android.content.Context.MODE_PRIVATE)
-                .getString("app_display_name", "GRR Console") ?: "GRR Console"
+                .getString("app_display_name", "Daikichi") ?: "Daikichi"
         )
     }
 ''', 1)
