@@ -329,21 +329,4 @@ p = p.replace(ui_anchor, '''        SectionLabel("App identity")
 ''' + ui_anchor, 1)
 settings.write_text(p)
 
-home = base/"ui/screens/HomeScreen.kt"
-h = home.read_text()
-h_anchor = '        Eyebrow("GRR Console", Modifier.padding(bottom = 8.dp, start = 4.dp))'
-if h.count(h_anchor) != 1:
-    raise SystemExit("HomeScreen.kt: brand eyebrow anchor mismatch")
-h = h.replace(h_anchor, '''        Eyebrow(appDisplayName, Modifier.padding(bottom = 8.dp, start = 4.dp))''', 1)
-h_state_anchor = '    val saved by routeViewModel.saved.collectAsState()'
-if h.count(h_state_anchor) != 1:
-    raise SystemExit("HomeScreen.kt: state anchor mismatch")
-h = h.replace(h_state_anchor, h_state_anchor + '''\n    val appContext = androidx.compose.ui.platform.LocalContext.current
-    val appDisplayName by remember {
-        mutableStateOf(
-            appContext.getSharedPreferences("daikichi_preferences", android.content.Context.MODE_PRIVATE)
-                .getString("app_display_name", "Daikichi") ?: "Daikichi"
-        )
-    }
-''', 1)
-home.write_text(h)
+
