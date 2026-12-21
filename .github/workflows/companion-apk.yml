@@ -37,10 +37,17 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Install Android SDK platform
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install required Android SDK
         run: |
           yes | sdkmanager --licenses >/dev/null
-          sdkmanager "platforms;android-36-ext1" "build-tools;36.0.0"
+          sdkmanager "platforms;android-36" "platforms;android-36-ext1" "build-tools;36.0.0"
+
+      - name: Apply Guerrilla Dash UI and performance profile
+        working-directory: upstream
+        run: python3 ../build/patch_opendash.py
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
