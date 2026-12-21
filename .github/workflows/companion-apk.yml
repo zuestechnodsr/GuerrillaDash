@@ -1,4 +1,4 @@
-name: Build Daikichi APK
+name: Build GRR Console APK
 
 on:
   workflow_dispatch:
@@ -12,7 +12,7 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout Daikichi project
+      - name: Checkout GRR Console project
         uses: actions/checkout@v4
 
       # Build from the complete, Apache-2.0-licensed OpenDash implementation.
@@ -24,12 +24,12 @@ jobs:
           ref: ed26faf78449a42eb9fc5934957e3e8feaa9839a
           path: upstream
 
-      - name: Brand the app as Daikichi
+      - name: Brand the app as GRR Console
         working-directory: upstream
         run: |
           sed -i 's/applicationId = "com.opendash.app"/applicationId = "com.guerrilladash.companion"/' app/build.gradle.kts
-          sed -i 's/resValue("string", "app_name", "OpenDash")/resValue("string", "app_name", "Daikichi")/' app/build.gradle.kts
-          sed -i 's/<string name="app_name">OpenDash<\//<string name="app_name">Daikichi<\//' app/src/main/res/values/strings.xml
+          sed -i 's/resValue("string", "app_name", "OpenDash")/resValue("string", "app_name", "GRR Console")/' app/build.gradle.kts
+          sed -i 's/<string name="app_name">OpenDash<\//<string name="app_name">GRR Console<\//' app/src/main/res/values/strings.xml
 
       - name: Set up Java
         uses: actions/setup-java@v4
@@ -45,7 +45,7 @@ jobs:
           yes | /usr/local/lib/android/sdk/cmdline-tools/latest/bin/sdkmanager --licenses >/dev/null
           /usr/local/lib/android/sdk/cmdline-tools/latest/bin/sdkmanager "platforms;android-36" "build-tools;36.0.0"
 
-      - name: Apply Daikichi UI and performance profile
+      - name: Apply GRR Console UI and performance profile
         working-directory: upstream
         run: python3 ../build/patch_opendash.py
 
@@ -58,17 +58,17 @@ jobs:
         working-directory: upstream
         run: gradle assembleDebug
 
-      - name: Upload Daikichi APK
+      - name: Upload GRR Console APK
         uses: actions/upload-artifact@v4
         with:
-          name: Daikichi-Full-debug-APK
+          name: GRR Console-Full-debug-APK
           path: upstream/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
 
       - name: Upload upstream licence and notices
         uses: actions/upload-artifact@v4
         with:
-          name: Daikichi-OpenDash-Licence
+          name: GRR Console-OpenDash-Licence
           path: |
             upstream/LICENSE
             upstream/NOTICE
