@@ -2,7 +2,7 @@ name: Build Guerrilla Dash Companion APK
 on:
   workflow_dispatch:
   push:
-    branches: [ companion-app-bootstrap ]
+    branches: [ companion-app-bootstrap, native-dash-companion ]
 jobs:
   build:
     runs-on: ubuntu-latest
