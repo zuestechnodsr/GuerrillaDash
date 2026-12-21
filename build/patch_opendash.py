@@ -130,11 +130,11 @@ edit(base/"viewmodel/DashViewModel.kt",
 # User-editable in-app display name (launcher label remains the fixed Android label).
 settings = base/"ui/screens/SettingsScreen.kt"
 p = settings.read_text()
-imports = "import androidx.compose.material3.Text\\n"
 if "import androidx.compose.material3.OutlinedTextField" not in p:
-    if imports not in p:
+    marker = "import androidx.compose.material3.Text"
+    if marker not in p:
         raise SystemExit("SettingsScreen.kt: material3 Text import anchor missing")
-    p = p.replace(imports, imports + "import androidx.compose.material3.OutlinedTextField\\n", 1)
+    p = p.replace(marker, marker + "\\nimport androidx.compose.material3.OutlinedTextField", 1)
 anchor = '    val ctx = LocalContext.current\\n'
 if p.count(anchor) != 1:
     raise SystemExit("SettingsScreen.kt: context anchor mismatch")
