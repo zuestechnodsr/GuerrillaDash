@@ -565,6 +565,7 @@ dash_src = dash_src.replace('GoldGlow', 'Color(0x3362C5FF)')
 dash_src = dash_src.replace('GoldTint2', 'Color(0x5562C5FF)')
 dash_src = dash_src.replace('GoldTint', 'Color(0x1F62C5FF)')
 dash_src = dash_src.replace('Gold', 'Color(0xFF62C5FF)')
+dash_src = dash_src.replace('ChipTone.Color(0xFF62C5FF)', 'ChipTone.Gold')
 dash_src = dash_src.replace('Color(0xFF0D0F10)', 'Color(0xFF080D16)')
 dash_file.write_text(dash_src)
 
