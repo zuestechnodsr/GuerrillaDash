@@ -809,3 +809,5 @@ end = ss.find('        SectionLabel("Connection")', start)
 if start >= 0 and end > start:
     ss = ss[:start] + ss[end:]
 settings.write_text(ss)
+
+# Build trigger: verify the current Daikichi baseline before integrating Music mode.
