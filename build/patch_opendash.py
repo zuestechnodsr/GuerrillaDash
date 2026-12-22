@@ -821,3 +821,139 @@ if start >= 0 and end > start:
 settings.write_text(ss)
 
 # Build trigger: verify the current Daikichi baseline before integrating Music mode.
+
+
+# Daikichi Music: expose the existing Android media-session bridge to the UI.
+provider = base/"media/MediaInfoProvider.kt"
+ps = provider.read_text()
+if "fun togglePlayback()" not in ps:
+    ps = ps.replace(
+        "    fun skipNext(): Boolean = runCatching {",
+        """    fun togglePlayback(): Boolean = runCatching {
+        val active = controller ?: return@runCatching false
+        if (active.playbackState?.state == PlaybackState.STATE_PLAYING) active.transportControls.pause()
+        else active.transportControls.play()
+        true
+    }.getOrDefault(false)
+
+    fun skipNext(): Boolean = runCatching {"""
+    )
+provider.write_text(ps)
+
+vm = base/"viewmodel/DashViewModel.kt"
+vs = vm.read_text()
+if "val nowPlaying = mediaInfo.nowPlaying" not in vs:
+    vs = vs.replace(
+        "    private val mediaInfo = MediaInfoProvider(app)",
+        """    private val mediaInfo = MediaInfoProvider(app)
+    val nowPlaying = mediaInfo.nowPlaying
+    fun mediaTogglePlayback() = mediaInfo.togglePlayback()
+    fun mediaNext() = mediaInfo.skipNext()
+    fun mediaPrevious() = mediaInfo.skipPrevious()
+    fun openMediaAccessSettings() {
+        runCatching { getApplication<Application>().startActivity(MediaInfoProvider.accessSettingsIntent()) }
+    }"""
+    )
+vm.write_text(vs)
+
+# Dedicated Music screen. Artwork is taken from the active Android media session
+# (Spotify and other players); notification-listener access is requested when needed.
+music = base/"ui/screens/MusicScreen.kt"
+music.write_text("""package com.example.opendash.ui.screens
+
+import android.content.Intent
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.opendash.media.MediaInfoProvider
+import com.example.opendash.viewmodel.DashViewModel
+
+@Composable
+fun MusicScreen(vm: DashViewModel = viewModel()) {
+    val context = LocalContext.current
+    val track by vm.nowPlaying.collectAsState()
+    val access = remember { mutableStateOf(MediaInfoProvider.isAccessGranted(context)) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            kotlinx.coroutines.delay(1200)
+            access.value = MediaInfoProvider.isAccessGranted(context)
+        }
+    }
+    Column(
+        Modifier.fillMaxSize().background(
+            Brush.verticalGradient(listOf(MaterialTheme.colorScheme.surface, MaterialTheme.colorScheme.surfaceContainer))
+        ).padding(20.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Text("NOW PLAYING", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+        Spacer(Modifier.height(22.dp))
+        Box(
+            Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(28.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+            contentAlignment = Alignment.Center
+        ) {
+            val art = track?.art
+            if (art != null && !art.isRecycled) {
+                Image(art.asImageBitmap(), contentDescription = "Album artwork", modifier = Modifier.fillMaxSize())
+            } else {
+                Icon(Icons.Default.MusicNote, contentDescription = null, modifier = Modifier.size(100.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        Spacer(Modifier.height(26.dp))
+        Text(track?.title ?: "Nothing playing", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, maxLines = 2)
+        Spacer(Modifier.height(6.dp))
+        Text(track?.artist ?: "Start Spotify or another music app", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+        Spacer(Modifier.height(24.dp))
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(28.dp)) {
+            IconButton(onClick = { vm.mediaPrevious() }, enabled = track != null) { Icon(Icons.Default.SkipPrevious, "Previous track", modifier = Modifier.size(38.dp)) }
+            FilledIconButton(onClick = { vm.mediaTogglePlayback() }, enabled = track != null, modifier = Modifier.size(68.dp)) {
+                Icon(Icons.Default.PlayArrow, "Play or pause", modifier = Modifier.size(38.dp))
+            }
+            IconButton(onClick = { vm.mediaNext() }, enabled = track != null) { Icon(Icons.Default.SkipNext, "Next track", modifier = Modifier.size(38.dp)) }
+        }
+        if (!access.value) {
+            Spacer(Modifier.height(22.dp))
+            Text("Allow notification access so Daikichi can read Spotify and other active media sessions.", textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.height(10.dp))
+            Button(onClick = { context.startActivity(MediaInfoProvider.accessSettingsIntent()) }) { Text("Enable media access") }
+        }
+    }
+}
+""")
+
+nav = base/"ui/navigation/AppNavigation.kt"
+ns = nav.read_text()
+if 'object Music' not in ns:
+    ns = ns.replace('    object Home     : Screen("home")', '    object Home     : Screen("home")\n    object Music    : Screen("music")')
+if 'NavTab(Screen.Music' not in ns:
+    ns = ns.replace('    NavTab(Screen.Home,   OpenDashIcons.Home,    "Home"),', '    NavTab(Screen.Home,   OpenDashIcons.Home,    "Home"),\n    NavTab(Screen.Music, Icons.Filled.MusicNote, "Music"),')
+if 'import androidx.compose.material.icons.Icons' not in ns:
+    ns = ns.replace('import androidx.compose.material3.Icon', 'import androidx.compose.material.icons.Icons\nimport androidx.compose.material.icons.filled.MusicNote\nimport androidx.compose.material3.Icon')
+if 'composable(Screen.Music.route)' not in ns:
+    ns = ns.replace('                composable(Screen.Vehicles.route) {', '                composable(Screen.Music.route) { MusicScreen(vm = dashViewModel) }\n\n                composable(Screen.Vehicles.route) {')
+ns = ns.replace('    Screen.Vehicles.route -> 10', '    Screen.Music.route -> 5\n    Screen.Vehicles.route -> 10')
+nav.write_text(ns)
+
+# Update build script identity and build marker.
+with (base/"ui/screens/MusicScreen.kt").open() as f:
+    pass
