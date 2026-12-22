@@ -1607,3 +1607,21 @@ fun HomeScreen(
     DashScreen(vm = vm)
 }
 """)
+
+
+# Home now delegates to DashScreen, so remove the obsolete HomeScreen routeViewModel argument.
+nav_file = base/"ui/navigation/AppNavigation.kt"
+nav_src = nav_file.read_text()
+nav_src = nav_src.replace(
+    """                        routeViewModel = routeViewModel,
+                    )
+                }
+
+                composable(Screen.Vehicles.route)""",
+    """                    )
+                }
+
+                composable(Screen.Vehicles.route)""",
+    1,
+)
+nav_file.write_text(nav_src)
