@@ -829,10 +829,17 @@ ps = provider.read_text()
 if "fun togglePlayback()" not in ps:
     ps = ps.replace(
         "    fun skipNext(): Boolean = runCatching {",
-        """    fun togglePlayback(): Boolean = runCatching {
+        """    @Volatile private var lastRequestedPlayback: Boolean? = null
+
+    fun togglePlayback(): Boolean = runCatching {
         val active = controller ?: return@runCatching false
-        if (active.playbackState?.state == PlaybackState.STATE_PLAYING) active.transportControls.pause()
-        else active.transportControls.play()
+        val observedPlaying = active.playbackState?.state == PlaybackState.STATE_PLAYING
+        // MediaSession playbackState can lag immediately after a transport command.
+        // Honour the last requested state until Android reports that state back.
+        val targetPlaying = lastRequestedPlayback?.takeIf { it != observedPlaying }?.not() ?: !observedPlaying
+        if (targetPlaying) active.transportControls.play()
+        else active.transportControls.pause()
+        lastRequestedPlayback = targetPlaying
         true
     }.getOrDefault(false)
 
