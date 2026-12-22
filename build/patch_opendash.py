@@ -1013,3 +1013,20 @@ for line in lines:
         seen_music_object = True
     out.append(line)
 nav.write_text("\n".join(out) + "\n")
+
+
+# Deduplicate any generated Music route declaration regardless of spacing.
+nav = base/"ui/navigation/AppNavigation.kt"
+lines = nav.read_text().splitlines()
+seen = False
+out = []
+for line in lines:
+    if "object Music" in line and ": Screen(" in line:
+        if seen:
+            continue
+        seen = True
+        line = '    object Music : Screen("music")'
+    out.append(line)
+if not seen:
+    raise SystemExit("Music route declaration missing after patching")
+nav.write_text("\n".join(out) + "\n")
