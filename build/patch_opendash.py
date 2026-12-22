@@ -1764,7 +1764,7 @@ callback = """        session.onButton = { btn ->
                 _ui.value = _ui.value.copy(lastButton = label, showMusicScreen = showMusicScreen)
             }
         }"""
-vm_src = vm_src.substring(0, start) + callback + vm_src.substring(end + "\n        }".length)
+vm_src = vm_src[:start] + callback + vm_src[end + len("\n        }"): ]
 # The replacement above leaves the enclosing init close in place.
 # Show the Music frame even while a route is active; otherwise keep normal nav/wallpaper rendering.
 old_frame = """        if (route == null && destLat == null && destLng == null) {
