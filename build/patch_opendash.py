@@ -1585,3 +1585,25 @@ if anchor not in vm_src:
     raise SystemExit("Unable to locate renderer insertion point for Tripper media screen")
 vm_src = vm_src.replace(anchor, media_draw + anchor, 1)
 vm_file.write_text(vm_src)
+
+
+# Make the map-led Tripper control surface the actual Home tab, matching the rider-facing layout.
+# Keep the existing Home route API intact; DashScreen owns the live map, navigation metrics,
+# map-adjust switch, pan joystick and connection/permission behaviour.
+home_file = base/"ui/screens/HomeScreen.kt"
+home_file.write_text("""package com.example.opendash.ui.screens
+
+import androidx.compose.runtime.Composable
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.opendash.viewmodel.ConnectionState
+import com.example.opendash.viewmodel.DashViewModel
+
+@Composable
+fun HomeScreen(
+    conn: ConnectionState,
+    onNavigate: (String) -> Unit,
+    vm: DashViewModel = viewModel(),
+) {
+    DashScreen(vm = vm)
+}
+""")
