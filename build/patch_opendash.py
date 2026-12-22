@@ -1585,3 +1585,91 @@ if anchor not in vm_src:
     raise SystemExit("Unable to locate renderer insertion point for Tripper media screen")
 vm_src = vm_src.replace(anchor, media_draw + anchor, 1)
 vm_file.write_text(vm_src)
+
+
+# Joystick learn mode: capture actual Tripper button bytes rather than guessing
+# undocumented centre/down codes. Up is deliberately not learnable.
+vm_file = base/"viewmodel/DashViewModel.kt"
+vm_src = vm_file.read_text()
+if "joystickLearnTarget" not in vm_src:
+    vm_src = vm_src.replace(
+        "    val lastButton: String? = null,",
+        "    val lastButton: String? = null,\n    val joystickLearnTarget: String? = null,\n    val joystickLearnedCodes: Map<String, Int> = emptyMap(),",
+        1
+    )
+    vm_src = vm_src.replace(
+        "    private val mediaInfo = MediaInfoProvider(app)",
+        """    private val mediaInfo = MediaInfoProvider(app)
+    private val joystickPrefs = app.getSharedPreferences("daikichi_joystick", Application.MODE_PRIVATE)
+
+    init {
+        val learned = listOf("centre", "down", "left", "right").mapNotNull { action ->
+            joystickPrefs.getInt(action, -1).takeIf { it >= 0 }?.let { action to it }
+        }.toMap()
+        _ui.value = _ui.value.copy(joystickLearnedCodes = learned)
+    }
+
+    fun startJoystickLearning(action: String) {
+        if (action !in setOf("centre", "down", "left", "right")) return
+        _ui.value = _ui.value.copy(joystickLearnTarget = action, lastButton = "Press the ${action} joystick direction on the Tripper")
+    }"""
+    )
+    vm_src = vm_src.replace(
+        """        session.onButton = { btn ->
+            val code = btn.toInt() and 0xFF""",
+        """        session.onButton = { btn ->
+            val code = btn.toInt() and 0xFF
+            val learnTarget = _ui.value.joystickLearnTarget
+            if (learnTarget != null) {
+                joystickPrefs.edit().putInt(learnTarget, code).apply()
+                val learned = _ui.value.joystickLearnedCodes + (learnTarget to code)
+                _ui.value = _ui.value.copy(
+                    joystickLearnTarget = null,
+                    joystickLearnedCodes = learned,
+                    lastButton = "Learned ${learnTarget}: 0x%02X".format(code),
+                )
+                return@onButton
+            }"""
+    )
+    vm_file.write_text(vm_src)
+
+# Add a compact learn panel to Settings. The physical Up command stays fixed.
+settings_file = base/"ui/screens/SettingsScreen.kt"
+settings_src = settings_file.read_text()
+anchor = """        SectionLabel("During a ride")
+        SettingsGroup(padding = 6.dp) {"""
+if "SectionLabel(\"Tripper joystick\")" not in settings_src:
+    if anchor not in settings_src:
+        raise SystemExit("Unable to locate Settings ride section for joystick controls")
+    panel = """        SectionLabel("Tripper joystick")
+        SettingsGroup(padding = 6.dp) {
+            listOf("centre", "down", "left", "right").forEachIndexed { index, action ->
+                val code = dashUi.joystickLearnedCodes[action]
+                SettingRow(
+                    OpenDashIcons.Dash,
+                    action.replaceFirstChar { it.uppercase() } + " direction",
+                    if (dashUi.joystickLearnTarget == action) "Press this direction on the Tripper now…"
+                    else code?.let { "Learned · 0x%02X".format(it) } ?: "Not learned yet",
+                    control = {
+                        OpenDashBtn(
+                            if (dashUi.joystickLearnTarget == action) "Listening" else "Learn",
+                            onClick = { dashViewModel.startJoystickLearning(action) },
+                            variant = BtnVariant.Secondary,
+                            size = BtnSize.Sm,
+                        )
+                    },
+                    last = index == 3,
+                )
+                if (index != 3) SettingsDivider(Modifier.padding(horizontal = 6.dp))
+            }
+        }
+        Text(
+            "Up remains reserved for the fixed exit-cast action. Learn mode records the raw Tripper event; it does not assign an action until the mapping is verified.",
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            fontSize = 11.sp,
+            modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
+        )
+
+"""
+    settings_src = settings_src.replace(anchor, panel + anchor, 1)
+    settings_file.write_text(settings_src)
