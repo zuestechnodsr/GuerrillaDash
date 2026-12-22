@@ -755,3 +755,57 @@ ts = ts[:a] + """val OpenDashThemeVariants = listOf(
 """ + ts[b:]
 ts = ts.replace('it.name == "Hanle Black"', 'it.name == "Brava Blue"')
 theme_file.write_text(ts)
+
+
+# Final identity fixes: selected motorcycle is the single app-wide vehicle identity.
+profile = base/"data/BikeProfileStore.kt"
+profile_src = profile.read_text()
+profile_src = profile_src.replace(
+    'import android.content.Context',
+    'import android.content.Context\nimport kotlinx.coroutines.flow.MutableStateFlow\nimport kotlinx.coroutines.flow.asStateFlow'
+)
+profile_src = profile_src.replace(
+    '    val models = listOf("Himalayan 450", "Himalayan 750", "Bear 650", "Guerrilla 450")',
+    '''    val models = listOf("Himalayan 450", "Himalayan 750", "Bear 650", "Guerrilla 450")
+    private val _selectedModel = MutableStateFlow("Guerrilla 450")
+    val selectedModel = _selectedModel.asStateFlow()
+    fun init(context: Context) { _selectedModel.value = selected(context) }'''
+)
+profile_src = profile_src.replace(
+    '        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()\n            .putString(KEY_MODEL, model).putBoolean(KEY_SETUP, true).apply()',
+    '''        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString(KEY_MODEL, model).putBoolean(KEY_SETUP, true).apply()
+        _selectedModel.value = model
+        VehicleStore.init(context)
+        val active = VehicleStore.activeVehicle()
+        VehicleStore.update(context, active.copy(title = model, nickname = model))'''
+)
+profile.write_text(profile_src)
+
+nav = base/"ui/navigation/AppNavigation.kt"
+ns = nav.read_text()
+if "BikeProfileStore.init(context)" not in ns:
+    ns = ns.replace(
+        '    val context = LocalContext.current',
+        '    val context = LocalContext.current\n    LaunchedEffect(context) { BikeProfileStore.init(context) }',
+        1
+    )
+nav.write_text(ns)
+
+dash = base/"ui/screens/DashScreen.kt"
+ds = dash.read_text()
+if "BikeProfileStore.selectedModel.collectAsState()" not in ds:
+    ds = ds.replace(
+        'fun DashScreen(vm: DashViewModel = viewModel()) {',
+        'fun DashScreen(vm: DashViewModel = viewModel()) {\n    val selectedBike by com.example.opendash.data.BikeProfileStore.selectedModel.collectAsState()'
+    )
+ds = ds.replace('title = "Dash view",', 'title = "$selectedBike dash",')
+dash.write_text(ds)
+
+settings = base/"ui/screens/SettingsScreen.kt"
+ss = settings.read_text()
+start = ss.find('        // Account card\n')
+end = ss.find('        SectionLabel("Connection")', start)
+if start >= 0 and end > start:
+    ss = ss[:start] + ss[end:]
+settings.write_text(ss)
