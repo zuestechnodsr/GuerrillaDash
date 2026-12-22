@@ -1628,8 +1628,17 @@ if "joystickLearnTarget" not in vm_src:
                     joystickLearnedCodes = learned,
                     lastButton = "Learned ${learnTarget}: 0x%02X".format(code),
                 )
-                return@onButton
-            }"""
+            } else {"""
+    )
+    vm_src = vm_src.replace(
+        """            _ui.value = _ui.value.copy(lastButton = label)
+        }
+    }""",
+        """            _ui.value = _ui.value.copy(lastButton = label)
+            }
+        }
+    }""",
+        1
     )
     vm_file.write_text(vm_src)
 
