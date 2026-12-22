@@ -1428,3 +1428,160 @@ if "drawDaikichiIdleLockscreen(canvas" not in vm_src:
         raise SystemExit("Unable to locate call overlay anchor for idle lock-screen renderer")
     vm_src = vm_src.replace(anchor, overlay + anchor, 1)
     vm_file.write_text(vm_src)
+
+
+# Tripper idle media screen: render active phone media metadata into the actual dash frame.
+# Navigation retains priority whenever a destination/route is active. When navigation is
+# absent, active media replaces the wallpaper; when media disappears, wallpaper returns.
+vm_file = base/"viewmodel/DashViewModel.kt"
+vm_src = vm_file.read_text()
+old_idle = """        if (route == null && destLat == null && destLng == null) {
+            val canvas = Canvas(bmp)
+            idleRenderer.draw(
+                canvas,
+                _ui.value.wallpaperPath,
+                _ui.value.wallpaperKind,
+                _ui.value.wallpaperCropX,
+                _ui.value.wallpaperCropY,
+                _ui.value.wallpaperFit,
+            )
+            drawDaikichiIdleLockscreen(canvas, loc?.latitude, loc?.longitude)
+            drawCallOverlay(canvas, bmp.width, bmp.height)
+            return
+        }"""
+new_idle = """        if (route == null && destLat == null && destLng == null) {
+            val canvas = Canvas(bmp)
+            val media = mediaInfo.nowPlaying.value
+            if (media != null) {
+                drawDaikichiMediaScreen(canvas, media.title, media.artist, media.album, media.art)
+            } else {
+                idleRenderer.draw(
+                    canvas,
+                    _ui.value.wallpaperPath,
+                    _ui.value.wallpaperKind,
+                    _ui.value.wallpaperCropX,
+                    _ui.value.wallpaperCropY,
+                    _ui.value.wallpaperFit,
+                )
+                drawDaikichiIdleLockscreen(canvas, loc?.latitude, loc?.longitude)
+            }
+            drawCallOverlay(canvas, bmp.width, bmp.height)
+            return
+        }"""
+if old_idle not in vm_src:
+    raise SystemExit("Unable to locate patched idle wallpaper branch for media display")
+vm_src = vm_src.replace(old_idle, new_idle, 1)
+
+old_sig = """                append(wallpaperFrameRevision)
+            } else {
+                append("nav")"""
+new_sig = """                append(wallpaperFrameRevision)
+                mediaInfo.nowPlaying.value?.let { media ->
+                    append("media:")
+                    append(media.title)
+                    append(media.artist)
+                    append(media.album)
+                    append(media.art?.generationId ?: 0)
+                }
+            } else {
+                append("nav")"""
+if old_sig not in vm_src:
+    raise SystemExit("Unable to locate idle frame signature for media invalidation")
+vm_src = vm_src.replace(old_sig, new_sig, 1)
+
+anchor = "    private val callOverlayBackground by lazy {"
+media_draw = """    private val daikichiMediaBackground by lazy {
+        android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF090D14.toInt() }
+    }
+    private val daikichiMediaPanel by lazy {
+        android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF151E2A.toInt() }
+    }
+    private val daikichiMediaGold by lazy {
+        android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xFFE5BD70.toInt()
+            textSize = 11f
+            typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+            letterSpacing = 0.08f
+        }
+    }
+    private val daikichiMediaTitle by lazy {
+        android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.WHITE
+            textSize = 25f
+            typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
+        }
+    }
+    private val daikichiMediaArtist by lazy {
+        android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xFFB8C3D1.toInt()
+            textSize = 15f
+            typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.NORMAL)
+        }
+    }
+    private val daikichiMediaHint by lazy {
+        android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xFF8290A2.toInt()
+            textSize = 10f
+            typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.NORMAL)
+        }
+    }
+
+    private fun drawDaikichiMediaScreen(
+        canvas: Canvas,
+        title: String,
+        artist: String,
+        album: String,
+        artwork: Bitmap?,
+    ) {
+        val w = canvas.width.toFloat()
+        val h = canvas.height.toFloat()
+        canvas.drawColor(0xFF090D14.toInt())
+        canvas.drawRoundRect(14f, 14f, w - 14f, h - 14f, 15f, 15f, daikichiMediaPanel)
+        val artSize = (h - 52f).coerceAtMost(244f)
+        val artLeft = 28f
+        val artTop = (h - artSize) / 2f
+        val artRect = android.graphics.RectF(artLeft, artTop, artLeft + artSize, artTop + artSize)
+        if (artwork != null && !artwork.isRecycled) {
+            val save = canvas.save()
+            val clip = android.graphics.Path().apply { addRoundRect(artRect, 10f, 10f, android.graphics.Path.Direction.CW) }
+            canvas.clipPath(clip)
+            val scale = maxOf(artSize / artwork.width, artSize / artwork.height)
+            val dw = artwork.width * scale
+            val dh = artwork.height * scale
+            val dst = android.graphics.RectF(
+                artLeft + (artSize - dw) / 2f,
+                artTop + (artSize - dh) / 2f,
+                artLeft + (artSize + dw) / 2f,
+                artTop + (artSize + dh) / 2f,
+            )
+            canvas.drawBitmap(artwork, null, dst, null)
+            canvas.restoreToCount(save)
+        } else {
+            canvas.drawRoundRect(artRect, 10f, 10f, daikichiMediaBackground)
+            val note = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                color = 0xFFE5BD70.toInt()
+                textSize = 66f
+                textAlign = android.graphics.Paint.Align.CENTER
+            }
+            canvas.drawText("♫", artRect.centerX(), artRect.centerY() + 22f, note)
+        }
+        val textLeft = artLeft + artSize + 25f
+        val textRight = w - 28f
+        canvas.drawText("NOW PLAYING", textLeft, 48f, daikichiMediaGold)
+        fun clipped(value: String, paint: android.graphics.Paint, maxWidth: Float): String {
+            if (paint.measureText(value) <= maxWidth) return value
+            var result = value
+            while (result.isNotEmpty() && paint.measureText(result + "…") > maxWidth) result = result.dropLast(1)
+            return result + "…"
+        }
+        canvas.drawText(clipped(title.ifBlank { "Unknown track" }, daikichiMediaTitle, textRight - textLeft), textLeft, h * 0.48f, daikichiMediaTitle)
+        canvas.drawText(clipped(artist.ifBlank { album }, daikichiMediaArtist, textRight - textLeft), textLeft, h * 0.48f + 27f, daikichiMediaArtist)
+        canvas.drawText("MEDIA FROM PHONE", textLeft, h - 34f, daikichiMediaHint)
+        canvas.drawText("Use phone controls for playback", textLeft, h - 20f, daikichiMediaHint)
+    }
+
+"""
+if anchor not in vm_src:
+    raise SystemExit("Unable to locate renderer insertion point for Tripper media screen")
+vm_src = vm_src.replace(anchor, media_draw + anchor, 1)
+vm_file.write_text(vm_src)
