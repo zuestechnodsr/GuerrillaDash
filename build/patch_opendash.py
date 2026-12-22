@@ -562,11 +562,20 @@ dash_src = dash_file.read_text()
 # Keep the original circular map and its streaming behaviour unchanged.
 # Replace the old gold/brown accent treatment with the Home screen's electric blue.
 dash_src = dash_src.replace('GoldGlow', 'Color(0x3362C5FF)')
-dash_src = dash_src.replace('GoldTint2', 'Color(0x5562C5FF)')
-dash_src = dash_src.replace('GoldTint', 'Color(0x1F62C5FF)')
-dash_src = dash_src.replace('Gold', 'Color(0xFF62C5FF)')
-dash_src = dash_src.replace('ChipTone.Color(0xFF62C5FF)', 'ChipTone.Gold')
+dash_src = dash_src.replace('GoldTint2', 'Line')
+dash_src = dash_src.replace('GoldTint', 'Surf1')
+# Keep enum references valid; replace only the palette value, never ChipTone.Gold.
+dash_src = re.sub(r'(?<!ChipTone\\.)\\bGold\\b', 'Color(0xFF62C5FF)', dash_src)
 dash_src = dash_src.replace('Color(0xFF0D0F10)', 'Color(0xFF080D16)')
+# Bring navigation banner and all data/control tiles onto the same slate-card system as Home.
+dash_src = dash_src.replace('.background(if (ui.offRoute) Color(0x33D8853E) else Surf1)', '.background(Surf1)')
+dash_src = dash_src.replace('.border(1.dp, if (ui.offRoute) Warn else Line, RoundedCornerShape(13.dp))', '.border(1.dp, Line, RoundedCornerShape(20.dp))')
+dash_src = dash_src.replace('.clip(RoundedCornerShape(13.dp))', '.clip(RoundedCornerShape(20.dp))')
+dash_src = dash_src.replace('.border(1.dp, Line, RoundedCornerShape(13.dp))', '.border(1.dp, Line, RoundedCornerShape(20.dp))')
+dash_src = dash_src.replace('.background(if (adjustMode) Surf1 else Surf1)', '.background(Surf1)')
+dash_src = dash_src.replace('.border(1.dp, if (adjustMode) Line else Line, RoundedCornerShape(20.dp))', '.border(1.dp, Line, RoundedCornerShape(20.dp))')
+dash_src = dash_src.replace('.background(Surf1)\\n                .border(1.dp, Line, RoundedCornerShape(20.dp))', '.background(Surf1)\\n                .border(1.dp, Line, RoundedCornerShape(20.dp))')
+dash_src = dash_src.replace('.background(Surf1)\\n                    .border(1.dp, Line, RoundedCornerShape(18.dp))', '.background(Surf1)\\n                    .border(1.dp, Line, RoundedCornerShape(20.dp))')
 dash_file.write_text(dash_src)
 
 # Wallpaper picker: show the crop boundary as a curved arch, matching the Settings preview.
