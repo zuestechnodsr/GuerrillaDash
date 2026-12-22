@@ -1642,3 +1642,37 @@ block2 = "\n".join(line for line in block.split("\n") if "routeViewModel = route
 if block2 == block:
     raise SystemExit("HomeScreen routeViewModel argument was not present for cleanup")
 nav_file.write_text(nav_src[:hs] + block2 + nav_src[ve:])
+
+
+# Repair HomeScreen call cleanup using the matching closing parenthesis, independent of removed routes.
+nav_file = base/"ui/navigation/AppNavigation.kt"
+nav_src = nav_file.read_text()
+hs = nav_src.find("HomeScreen(")
+if hs < 0:
+    raise SystemExit("HomeScreen call not found")
+depth = 0
+in_string = False
+escape = False
+end = -1
+for pos in range(hs, len(nav_src)):
+    ch = nav_src[pos]
+    if in_string:
+        if escape: escape = False
+        elif ch == "\\\\": escape = True
+        elif ch == '"': in_string = False
+        continue
+    if ch == '"':
+        in_string = True
+    elif ch == '(':
+        depth += 1
+    elif ch == ')':
+        depth -= 1
+        if depth == 0:
+            end = pos + 1
+            break
+if end < 0:
+    raise SystemExit("Could not find end of HomeScreen call")
+block = nav_src[hs:end]
+block2 = "\n".join(line for line in block.split("\n") if "routeViewModel = routeViewModel," not in line)
+nav_src = nav_src[:hs] + block2 + nav_src[end:]
+nav_file.write_text(nav_src)
