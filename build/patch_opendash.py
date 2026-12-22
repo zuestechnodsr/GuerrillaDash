@@ -1682,3 +1682,157 @@ if "SectionLabel(\"Tripper joystick\")" not in settings_src:
 """
     settings_src = settings_src.replace(anchor, panel + anchor, 1)
     settings_file.write_text(settings_src)
+
+
+# Joystick navigation/music mode: use the learned physical key codes in both display modes.
+# Down toggles the Tripper display without touching the Wi-Fi session or media session.
+vm_file = base/"viewmodel/DashViewModel.kt"
+vm_src = vm_file.read_text()
+
+if "val showMusicScreen: Boolean = false" not in vm_src:
+    needle = "    val joystickLearnedCodes: Map<String, Int> = emptyMap(),"
+    if needle not in vm_src:
+        raise SystemExit("Joystick state anchor missing; cannot add display mode safely")
+    vm_src = vm_src.replace(needle, needle + "\n    val showMusicScreen: Boolean = false,", 1)
+
+if "@Volatile private var showMusicScreen = false" not in vm_src:
+    needle = "    @Volatile private var route: Route? = null"
+    if needle not in vm_src:
+        raise SystemExit("Route state anchor missing; cannot add display mode safely")
+    vm_src = vm_src.replace(needle, needle + "\n    @Volatile private var showMusicScreen = false", 1)
+
+# Replace the complete button callback so the same physical directions have
+# mode-specific actions: map zoom while navigating; track controls on Music.
+start = vm_src.find("        session.onButton = { btn ->")
+end_marker = "\n        }\n    }\n\n    private fun refreshStage()"
+end = vm_src.find(end_marker, start)
+if start < 0 or end < 0:
+    raise SystemExit("Unable to locate complete Tripper joystick callback")
+callback = """        session.onButton = { btn ->
+            val code = btn.toInt() and 0xFF
+            val learnTarget = _ui.value.joystickLearnTarget
+            if (learnTarget != null) {
+                joystickPrefs.edit().putInt(learnTarget, code).apply()
+                val learned = _ui.value.joystickLearnedCodes + (learnTarget to code)
+                _ui.value = _ui.value.copy(
+                    joystickLearnTarget = null,
+                    joystickLearnedCodes = learned,
+                    lastButton = "Learned ${learnTarget}: 0x%02X".format(code),
+                )
+            } else {
+                val leftCode = joystickPrefs.getInt("left", BTN_MEDIA_PREVIOUS)
+                val rightCode = joystickPrefs.getInt("right", BTN_MEDIA_NEXT)
+                val downCode = joystickPrefs.getInt("down", -1)
+                val centreCode = joystickPrefs.getInt("centre", -1)
+                val call = CallInfoProvider.incomingCall.value
+                val label = when {
+                    call?.incoming == true && code == BTN_CALL_ANSWER -> {
+                        answerCall(call)
+                        "Call answered"
+                    }
+                    call != null && code == BTN_CALL_REJECT -> {
+                        endCall(call)
+                        if (call.incoming) "Call rejected" else "Call ended"
+                    }
+                    downCode >= 0 && code == downCode -> {
+                        showMusicScreen = !showMusicScreen
+                        lastSignature = ""
+                        _ui.update { it.copy(showMusicScreen = showMusicScreen) }
+                        if (showMusicScreen) "Music display" else "Navigation display"
+                    }
+                    showMusicScreen && centreCode >= 0 && code == centreCode -> {
+                        if (mediaInfo.togglePlayback()) "Play / pause" else "No active media session"
+                    }
+                    showMusicScreen && code == leftCode -> {
+                        mediaInfo.skipPrevious()
+                        "Previous track"
+                    }
+                    showMusicScreen && code == rightCode -> {
+                        mediaInfo.skipNext()
+                        "Next track"
+                    }
+                    !showMusicScreen && code == leftCode -> {
+                        zoomIn()
+                        "Zoom in"
+                    }
+                    !showMusicScreen && code == rightCode -> {
+                        zoomOut()
+                        "Zoom out"
+                    }
+                    else -> "code 0x${code.toString(16).uppercase()}"
+                }
+                _ui.value = _ui.value.copy(lastButton = label, showMusicScreen = showMusicScreen)
+            }
+        }"""
+vm_src = vm_src.substring(0, start) + callback + vm_src.substring(end + "\n        }".length)
+# The replacement above leaves the enclosing init close in place.
+# Show the Music frame even while a route is active; otherwise keep normal nav/wallpaper rendering.
+old_frame = """        if (route == null && destLat == null && destLng == null) {
+            val canvas = Canvas(bmp)
+            val media = mediaInfo.nowPlaying.value
+            if (media != null) {
+                drawDaikichiMediaScreen(canvas, media.title, media.artist, media.album, media.art)
+            } else {
+                idleRenderer.draw(
+                    canvas,
+                    _ui.value.wallpaperPath,
+                    _ui.value.wallpaperKind,
+                    _ui.value.wallpaperCropX,
+                    _ui.value.wallpaperCropY,
+                    _ui.value.wallpaperFit,
+                )
+                drawDaikichiIdleLockscreen(canvas, loc?.latitude, loc?.longitude)
+            }
+            drawCallOverlay(canvas, bmp.width, bmp.height)
+            return
+        }"""
+new_frame = """        if (showMusicScreen || (route == null && destLat == null && destLng == null)) {
+            val canvas = Canvas(bmp)
+            if (showMusicScreen) {
+                val media = mediaInfo.nowPlaying.value
+                drawDaikichiMediaScreen(
+                    canvas,
+                    media?.title ?: "No music playing",
+                    media?.artist ?: "Start Spotify or another music app",
+                    media?.album.orEmpty(),
+                    media?.art,
+                )
+            } else {
+                idleRenderer.draw(
+                    canvas,
+                    _ui.value.wallpaperPath,
+                    _ui.value.wallpaperKind,
+                    _ui.value.wallpaperCropX,
+                    _ui.value.wallpaperCropY,
+                    _ui.value.wallpaperFit,
+                )
+                drawDaikichiIdleLockscreen(canvas, loc?.latitude, loc?.longitude)
+            }
+            drawCallOverlay(canvas, bmp.width, bmp.height)
+            return
+        }"""
+if old_frame not in vm_src:
+    raise SystemExit("Patched media/wallpaper render branch not found")
+vm_src = vm_src.replace(old_frame, new_frame, 1)
+
+# Include display mode and track metadata in the frame cache key so a joystick
+# switch or a song change redraws immediately, even with a navigation route active.
+vm_src = vm_src.replace(
+    'if (r == null && dLat == null && dLng == null) {\n                append("idle:${_ui.value.wallpaperPath}")',
+    'if (_ui.value.showMusicScreen || (r == null && dLat == null && dLng == null)) {\n                append(if (_ui.value.showMusicScreen) "music:" else "idle:")\n                append(_ui.value.wallpaperPath)'
+    , 1
+)
+if 'append("media:")' not in vm_src:
+    needle = "                append(wallpaperFrameRevision)\n            } else {"
+    if needle in vm_src:
+        vm_src = vm_src.replace(needle, """                append(wallpaperFrameRevision)
+                mediaInfo.nowPlaying.value?.let { media ->
+                    append("media:")
+                    append(media.title)
+                    append(media.artist)
+                    append(media.album)
+                    append(media.art?.generationId ?: 0)
+                    append(media.isPlaying)
+                }
+            } else {""", 1)
+vm_file.write_text(vm_src)
