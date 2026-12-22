@@ -957,3 +957,44 @@ nav.write_text(ns)
 # Update build script identity and build marker.
 with (base/"ui/screens/MusicScreen.kt").open() as f:
     pass
+
+
+# Correct the shell insertion against Daikichi's actual Home / Wallpaper / More tabs.
+nav = base/"ui/navigation/AppNavigation.kt"
+n = nav.read_text()
+n = n.replace(
+    '    NavTab(Screen.Home, OpenDashIcons.Home, "Home"),\n    NavTab(Screen.Wallpaper, OpenDashIcons.Dash, "Wallpaper"),\n    NavTab(Screen.Settings, OpenDashIcons.Gear, "More"),',
+    '    NavTab(Screen.Home, OpenDashIcons.Home, "Home"),\n    NavTab(Screen.Wallpaper, OpenDashIcons.Dash, "Wallpaper"),\n    NavTab(Screen.Music, OpenDashIcons.Dash, "Music"),\n    NavTab(Screen.Settings, OpenDashIcons.Gear, "More"),'
+)
+if 'composable(Screen.Music.route)' not in n:
+    anchor = '                composable(Screen.Wallpaper.route) {'
+    block = '                composable(Screen.Music.route) { MusicScreen(vm = dashViewModel) }\n\n'
+    if anchor not in n:
+        raise SystemExit("Wallpaper route anchor missing; refusing to build without Music navigation")
+    n = n.replace(anchor, block + anchor, 1)
+if 'object Music : Screen("music")' not in n:
+    n = n.replace(
+        '    object Wallpaper : Screen("wallpaper")',
+        '    object Music : Screen("music")\n    object Wallpaper : Screen("wallpaper")'
+    )
+nav.write_text(n)
+
+# Keep media controls reachable from the UI even before a Tripper stream is started.
+vm = base/"viewmodel/DashViewModel.kt"
+vs = vm.read_text()
+if "fun startMediaForUi()" not in vs:
+    vs = vs.replace(
+        '    private val mediaInfo = MediaInfoProvider(app)',
+        '    private val mediaInfo = MediaInfoProvider(app)\n    fun startMediaForUi() = mediaInfo.start()\n    fun stopMediaForUi() = mediaInfo.stop()'
+    )
+vm.write_text(vs)
+
+# Make the Music screen attach to media sessions while it is visible.
+music = base/"ui/screens/MusicScreen.kt"
+ms = music.read_text()
+if "vm.startMediaForUi()" not in ms:
+    ms = ms.replace(
+        '    val access = remember { mutableStateOf(MediaInfoProvider.isAccessGranted(context)) }',
+        '    val access = remember { mutableStateOf(MediaInfoProvider.isAccessGranted(context)) }\n    DisposableEffect(vm) { vm.startMediaForUi(); onDispose { vm.stopMediaForUi() } }'
+    )
+music.write_text(ms)
