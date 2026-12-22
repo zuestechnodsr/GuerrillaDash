@@ -610,3 +610,148 @@ wallpaper_src = wallpaper_src.replace(
                     }'''
 )
 wallpaper_file.write_text(wallpaper_src)
+
+
+# Bike onboarding: persistent model selection and model-specific factory colour themes.
+bike_store = base/"data/BikeProfileStore.kt"
+bike_store.write_text(r"""package com.example.opendash.data
+
+import android.content.Context
+
+object BikeProfileStore {
+    private const val PREFS = "daikichi_bike"
+    private const val KEY_MODEL = "selected_model"
+    private const val KEY_SETUP = "setup_complete"
+    val models = listOf("Himalayan 450", "Himalayan 750", "Bear 650", "Guerrilla 450")
+    fun selected(context: Context): String = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        .getString(KEY_MODEL, "Guerrilla 450") ?: "Guerrilla 450"
+    fun isSetupComplete(context: Context): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_SETUP, false)
+    fun select(context: Context, model: String) {
+        if (model !in models) return
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString(KEY_MODEL, model).putBoolean(KEY_SETUP, true).apply()
+        val theme = when (model) {
+            "Himalayan 450" -> "Mana Black"
+            "Himalayan 750" -> "Aztec Green"
+            "Bear 650" -> "Wild Honey"
+            else -> "Brava Blue"
+        }
+        com.example.opendash.ui.theme.OpenDashThemeVariants.firstOrNull { it.name == theme }?.let {
+            com.example.opendash.ui.theme.OpenDashThemeController.select(context, it)
+        }
+    }
+}
+""")
+
+# The chooser is shown on first launch and is also accessible from More.
+bike_ui = base/"ui/screens/BikeSetupScreen.kt"
+bike_ui.write_text(r"""package com.example.opendash.ui.screens
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Motorcycle
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.platform.LocalContext
+import com.example.opendash.data.BikeProfileStore
+
+@Composable
+fun BikeSetupDialog(onDone: () -> Unit) {
+    val context = LocalContext.current
+    var selected by remember { mutableStateOf(BikeProfileStore.selected(context)) }
+    Dialog(onDismissRequest = {}) {
+        Card(shape = RoundedCornerShape(28.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
+            Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Text("SET UP YOUR RIDE", color = MaterialTheme.colorScheme.primary, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
+                Text("Which Royal Enfield do you ride?", color = MaterialTheme.colorScheme.onSurface, fontSize = 23.sp, fontWeight = FontWeight.Bold)
+                Text("Daikichi will personalise the bike name and colour themes across the app.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+                BikeProfileStore.models.forEach { model ->
+                    ElevatedCard(onClick = { selected = model }, shape = RoundedCornerShape(18.dp),
+                        colors = CardDefaults.elevatedCardColors(containerColor = if (selected == model) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer)) {
+                        Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Icon(Icons.Filled.Motorcycle, contentDescription = "Motorcycle", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(30.dp))
+                            Text(model, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
+                            RadioButton(selected == model, onClick = { selected = model })
+                        }
+                    }
+                }
+                Button(onClick = { BikeProfileStore.select(context, selected); onDone() }, modifier = Modifier.fillMaxWidth()) { Text("Continue") }
+            }
+        }
+    }
+}
+""")
+
+# Replace the previous hard-coded bike caption on Home with the selected model.
+home = base/"ui/screens/HomeScreen.kt"
+hs = home.read_text()
+hs = hs.replace('import com.example.opendash.data.VehicleStore', 'import com.example.opendash.data.VehicleStore\nimport com.example.opendash.data.BikeProfileStore')
+hs = hs.replace('Text("GUERRILLA 450  /  TRIPPER DASH",', 'Text(BikeProfileStore.selected(context).uppercase() + "  /  TRIPPER DASH",')
+home.write_text(hs)
+
+# Add first-launch onboarding over the app shell. User can later reopen from More via the same setup.
+nav = base/"ui/navigation/AppNavigation.kt"
+ns = nav.read_text()
+ns = ns.replace('import com.example.opendash.ui.OpenDashIcons', 'import com.example.opendash.ui.OpenDashIcons\nimport com.example.opendash.data.BikeProfileStore\nimport androidx.compose.ui.platform.LocalContext')
+ns = ns.replace('    val navController = rememberNavController()', '''    val context = LocalContext.current
+    var showBikeSetup by remember { mutableStateOf(!BikeProfileStore.isSetupComplete(context)) }
+    val navController = rememberNavController()''')
+ns = ns.replace('''        if (showBottomNav) {
+            OpenDashBottomNav(
+                currentRoute = activeBottomRoute(currentRoute),
+                onNavSelect = { screen -> navigateTopLevel(screen) },
+            )
+        }
+    }''','''        if (showBottomNav) {
+            OpenDashBottomNav(
+                currentRoute = activeBottomRoute(currentRoute),
+                onNavSelect = { screen -> navigateTopLevel(screen) },
+            )
+        }
+        if (showBikeSetup) {
+            BikeSetupDialog(onDone = { showBikeSetup = false })
+        }
+    }''')
+nav.write_text(ns)
+
+# Supply model-specific factory colour palettes. The selected model's default theme is applied by BikeProfileStore.
+theme_file = base/"ui/theme/Theme.kt"
+ts = theme_file.read_text()
+a = ts.index("val OpenDashThemeVariants = listOf(")
+b = ts.index("\nobject OpenDashThemeController", a)
+ts = ts[:a] + """val OpenDashThemeVariants = listOf(
+    OpenDashThemeVariant("Mana Black", "Himalayan 450 · black and grey rally", listOf(0xFF080A0D,0xFF1D2228,0xFF414A54,0xFF59636E,0xFF9BA7B2,0xFFE8EDF2).map(::Color)),
+    OpenDashThemeVariant("Hanle Black", "Himalayan 450 · black and bronze", listOf(0xFF08090B,0xFF202226,0xFF514A40,0xFF8B6439,0xFFC6A46A,0xFFECE5D9).map(::Color)),
+    OpenDashThemeVariant("Kamet White", "Himalayan 450 · glacier white", listOf(0xFFE6E8E6,0xFFC9CECC,0xFF8D9694,0xFF596563,0xFF252C2B,0xFF101514).map(::Color)),
+    OpenDashThemeVariant("Slate Himalayan Salt", "Himalayan 450 · slate grey and red", listOf(0xFF08090A,0xFF222629,0xFF5E6364,0xFFAEB3AF,0xFFE05257,0xFF9A3B43).map(::Color)),
+    OpenDashThemeVariant("Slate Poppy Blue", "Himalayan 450 · slate grey and blue", listOf(0xFF08090A,0xFF202428,0xFF4E565A,0xFF7B8285,0xFF3F78B7,0xFF183E68).map(::Color)),
+    OpenDashThemeVariant("Kaza Brown", "Himalayan 450 · desert brown", listOf(0xFF090A0A,0xFF25282A,0xFF686B66,0xFFC8C4B0,0xFFE6E2D0,0xFFC7C4BA).map(::Color)),
+    OpenDashThemeVariant("Antarctic Silver", "Himalayan 750 · silver and red", listOf(0xFF090C11,0xFF222A33,0xFF5D6874,0xFF9DAAB7,0xFFD9E0E7,0xFFF4F6F8).map(::Color)),
+    OpenDashThemeVariant("Siberia White", "Himalayan 750 · white and expedition orange", listOf(0xFF101012,0xFF28282A,0xFF6B6258,0xFFC58B43,0xFFE8C77E,0xFFFFF3DE).map(::Color)),
+    OpenDashThemeVariant("Aztec Green", "Himalayan 750 · olive green", listOf(0xFF090F0B,0xFF1C2B21,0xFF425C48,0xFF648A5B,0xFFB0C99A,0xFFEDF4E8).map(::Color)),
+    OpenDashThemeVariant("Viking Bronze", "Himalayan 750 · bronze and blue", listOf(0xFF100F10,0xFF2C2827,0xFF65574B,0xFF9C8065,0xFF55A8B8,0xFFE9E4DA).map(::Color)),
+    OpenDashThemeVariant("Tectonic Black", "Himalayan 750 · black and amber", listOf(0xFF090909,0xFF222222,0xFF4C4540,0xFFB04A2E,0xFFE0B64C,0xFFFFE9C2).map(::Color)),
+    OpenDashThemeVariant("Boardwalk White", "Bear 650 · white and black", listOf(0xFF0B0D10,0xFF22272D,0xFF59636C,0xFFB9C4CB,0xFFE5EDF0,0xFFF8FAFB).map(::Color)),
+    OpenDashThemeVariant("Wild Honey", "Bear 650 · honey yellow and charcoal", listOf(0xFF100E09,0xFF2B2416,0xFF65502B,0xFFC28A27,0xFFE7B94F,0xFFFFF0CF).map(::Color)),
+    OpenDashThemeVariant("Golden Shadow", "Bear 650 · gold and dark bronze", listOf(0xFF100D09,0xFF2A2118,0xFF6B5135,0xFFAD7A3C,0xFFE0B56C,0xFFFFEED5).map(::Color)),
+    OpenDashThemeVariant("Two Four Nine", "Bear 650 · racing black and yellow", listOf(0xFF08090B,0xFF1B1F24,0xFF414951,0xFF9A9E28,0xFFE2D83D,0xFFF7F4D8).map(::Color)),
+    OpenDashThemeVariant("Apex Red", "Guerrilla 450 · apex red", listOf(0xFF110B0D,0xFF281619,0xFF62323A,0xFFC52E43,0xFFFF6677,0xFFFFF0F1).map(::Color)),
+    OpenDashThemeVariant("Apex Black", "Guerrilla 450 · stealth black and red", listOf(0xFF08090B,0xFF1A1D22,0xFF41464E,0xFF9D3543,0xFFE65B68,0xFFF0F2F5).map(::Color)),
+    OpenDashThemeVariant("Apex Green", "Guerrilla 450 · green and acid lime", listOf(0xFF09100D,0xFF17271E,0xFF3E5D48,0xFF7AAB43,0xFFD1F36B,0xFFF4F8EA).map(::Color)),
+    OpenDashThemeVariant("Twilight Blue", "Guerrilla 450 · midnight blue", listOf(0xFF0A101B,0xFF182638,0xFF46576B,0xFF477FAE,0xFFB5CFE5,0xFFF0F4F8).map(::Color)),
+    OpenDashThemeVariant("Shadow Ash", "Guerrilla 450 · graphite and ash", listOf(0xFF0C100E,0xFF1D2822,0xFF46584A,0xFF708C68,0xFFB2C99A,0xFFF0F4EB).map(::Color)),
+    OpenDashThemeVariant("Peix Bronze", "Guerrilla 450 · bronze and warm metal", listOf(0xFF120F0C,0xFF2B2119,0xFF69503A,0xFFB47B43,0xFFE3B77C,0xFFFFF2E2).map(::Color)),
+    OpenDashThemeVariant("Smoke Silver", "Guerrilla 450 · silver and carbon", listOf(0xFF0B0D10,0xFF20252B,0xFF59616A,0xFF9AA6B2,0xFFDCE4EB,0xFFF5F7FA).map(::Color)),
+    OpenDashThemeVariant("Brava Blue", "Guerrilla 450 · glacier white and electric blue", listOf(0xFF080D16,0xFF142235,0xFF36536E,0xFF2586D8,0xFF65C5FF,0xFFEAF5FF).map(::Color)),
+)
+""" + ts[b:]
+ts = ts.replace('it.name == "Hanle Black"', 'it.name == "Brava Blue"')
+theme_file.write_text(ts)
