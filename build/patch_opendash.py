@@ -1030,3 +1030,337 @@ for line in lines:
 if not seen:
     raise SystemExit("Music route declaration missing after patching")
 nav.write_text("\n".join(out) + "\n")
+
+
+# Music controls: reflect playback state and provide direct Android media volume control.
+models = base/"media/MediaModels.kt"
+model_src = models.read_text()
+model_src = model_src.replace(
+    "    val art: Bitmap? = null,\n)",
+    "    val art: Bitmap? = null,\n    val isPlaying: Boolean = false,\n)"
+)
+models.write_text(model_src)
+
+provider = base/"media/MediaInfoProvider.kt"
+ps = provider.read_text()
+if "fun togglePlayback(): Boolean" not in ps:
+    ps = ps.replace(
+        "    fun skipNext(): Boolean = runCatching {",
+        """    fun togglePlayback(): Boolean = runCatching {
+        val active = controller ?: return@runCatching false
+        if (active.playbackState?.state == PlaybackState.STATE_PLAYING) {
+            active.transportControls.pause()
+        } else {
+            active.transportControls.play()
+        }
+        true
+    }.getOrDefault(false)
+
+    fun skipNext(): Boolean = runCatching {"""
+    )
+ps = ps.replace(
+    "_nowPlaying.value = NowPlaying(title, album, artist, art)",
+    "_nowPlaying.value = NowPlaying(title, album, artist, art, controller?.playbackState?.state == PlaybackState.STATE_PLAYING)"
+)
+provider.write_text(ps)
+
+vm = base/"viewmodel/DashViewModel.kt"
+vs = vm.read_text()
+if "fun mediaTogglePlayback()" not in vs:
+    vs = vs.replace(
+        "    private val mediaInfo = MediaInfoProvider(app)",
+        """    private val mediaInfo = MediaInfoProvider(app)
+    val nowPlaying = mediaInfo.nowPlaying
+    fun mediaTogglePlayback() = mediaInfo.togglePlayback()
+    fun mediaNext() = mediaInfo.skipNext()
+    fun mediaPrevious() = mediaInfo.skipPrevious()
+    fun startMediaForUi() = mediaInfo.start()
+    fun stopMediaForUi() = mediaInfo.stop()"""
+    )
+vm.write_text(vs)
+
+music = base/"ui/screens/MusicScreen.kt"
+music.write_text("""package com.example.opendash.ui.screens
+
+import android.content.Context
+import android.media.AudioManager
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material.icons.filled.VolumeDown
+import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.opendash.media.MediaInfoProvider
+import com.example.opendash.viewmodel.DashViewModel
+
+@Composable
+fun MusicScreen(vm: DashViewModel = viewModel()) {
+    val context = LocalContext.current
+    val track by vm.nowPlaying.collectAsState()
+    val audio = remember { context.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
+    var volume by remember { mutableFloatStateOf(audio.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat()) }
+    val maxVolume = remember { audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1).toFloat() }
+    val access = remember { mutableStateOf(MediaInfoProvider.isAccessGranted(context)) }
+    DisposableEffect(vm) {
+        vm.startMediaForUi()
+        onDispose { vm.stopMediaForUi() }
+    }
+    LaunchedEffect(Unit) {
+        while (true) {
+            kotlinx.coroutines.delay(900)
+            access.value = MediaInfoProvider.isAccessGranted(context)
+            volume = audio.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat()
+        }
+    }
+    Column(
+        Modifier.fillMaxSize().background(
+            Brush.verticalGradient(listOf(MaterialTheme.colorScheme.surface, MaterialTheme.colorScheme.surfaceContainer))
+        ).padding(horizontal = 20.dp, vertical = 16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Text("NOW PLAYING", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+        Spacer(Modifier.height(16.dp))
+        Box(
+            Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(24.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+            contentAlignment = Alignment.Center
+        ) {
+            val art = track?.art
+            if (art != null && !art.isRecycled) {
+                Image(art.asImageBitmap(), contentDescription = "Album artwork", modifier = Modifier.fillMaxSize())
+            } else {
+                Icon(Icons.Default.MusicNote, contentDescription = null, modifier = Modifier.size(88.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        Spacer(Modifier.height(18.dp))
+        Text(track?.title ?: "Nothing playing", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, maxLines = 2)
+        Spacer(Modifier.height(4.dp))
+        Text(track?.artist ?: "Start Spotify or another music app", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+        Spacer(Modifier.height(16.dp))
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(28.dp)) {
+            IconButton(onClick = { vm.mediaPrevious() }, enabled = track != null) { Icon(Icons.Default.SkipPrevious, "Previous track", modifier = Modifier.size(36.dp)) }
+            FilledIconButton(onClick = { vm.mediaTogglePlayback() }, enabled = track != null, modifier = Modifier.size(66.dp)) {
+                if (track?.isPlaying == true) Icon(Icons.Default.Pause, "Pause", modifier = Modifier.size(36.dp))
+                else Icon(Icons.Default.PlayArrow, "Play", modifier = Modifier.size(36.dp))
+            }
+            IconButton(onClick = { vm.mediaNext() }, enabled = track != null) { Icon(Icons.Default.SkipNext, "Next track", modifier = Modifier.size(36.dp)) }
+        }
+        Spacer(Modifier.height(14.dp))
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+            Icon(Icons.Default.VolumeDown, contentDescription = "Lower volume", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Slider(
+                value = volume.coerceIn(0f, maxVolume),
+                onValueChange = {
+                    volume = it
+                    audio.setStreamVolume(AudioManager.STREAM_MUSIC, it.toInt(), 0)
+                },
+                valueRange = 0f..maxVolume,
+                modifier = Modifier.weight(1f)
+            )
+            Icon(Icons.Default.VolumeUp, contentDescription = "Raise volume", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Text("PHONE MEDIA VOLUME", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (!access.value) {
+            Spacer(Modifier.height(14.dp))
+            Text("Allow notification access so Daikichi can read Spotify and other active media sessions.", textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Button(onClick = { context.startActivity(MediaInfoProvider.accessSettingsIntent()) }) { Text("Enable media access") }
+        }
+    }
+}
+""")
+
+# Mandatory 526:300 still-image crop workflow. Import is downsampled before crop/save to
+# prevent huge camera images from exhausting memory or appearing to time out.
+wall = base/"ui/screens/WallpaperScreen.kt"
+wall.write_text("""package com.example.opendash.ui.screens
+
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.opendash.data.DashWallpaperKind
+import com.example.opendash.data.DashWallpaperPaths
+import com.example.opendash.viewmodel.DashViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+private suspend fun decodeWallpaperPreview(context: android.content.Context, uri: Uri): Bitmap? =
+    withContext(Dispatchers.IO) {
+        runCatching {
+            if (android.os.Build.VERSION.SDK_INT >= 28) {
+                ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, uri)) { decoder, info, _ ->
+                    val scale = minOf(1600f / info.size.width, 1600f / info.size.height, 1f)
+                    decoder.setTargetSize((info.size.width * scale).toInt().coerceAtLeast(1), (info.size.height * scale).toInt().coerceAtLeast(1))
+                    decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                }
+            } else {
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+                var sample = 1
+                while (bounds.outWidth / sample > 1600 || bounds.outHeight / sample > 1600) sample *= 2
+                val opts = BitmapFactory.Options().apply { inSampleSize = sample; inPreferredConfig = Bitmap.Config.RGB_565 }
+                context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
+            }
+        }.getOrNull()
+    }
+
+@Composable
+fun WallpaperScreen(vm: DashViewModel = viewModel()) {
+    val context = LocalContext.current
+    val ui by vm.ui.collectAsState()
+    var selectedUri by remember { mutableStateOf<Uri?>(null) }
+    var sourcePreview by remember { mutableStateOf<Bitmap?>(null) }
+    var cropX by remember { mutableFloatStateOf(0f) }
+    var cropY by remember { mutableFloatStateOf(0f) }
+    var loadingPreview by remember { mutableStateOf(false) }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) {
+            selectedUri = uri
+            loadingPreview = true
+        }
+    }
+    LaunchedEffect(selectedUri) {
+        val uri = selectedUri ?: return@LaunchedEffect
+        sourcePreview?.recycle()
+        sourcePreview = decodeWallpaperPreview(context, uri)
+        cropX = 0f
+        cropY = 0f
+        loadingPreview = false
+    }
+    DisposableEffect(Unit) {
+        onDispose { sourcePreview?.recycle(); sourcePreview = null }
+    }
+    Column(
+        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
+            .padding(horizontal = 18.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("PERSONALISE YOUR DASH", color = MaterialTheme.colorScheme.primary, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
+            Text("Wallpaper", color = MaterialTheme.colorScheme.onBackground, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+            Text("Crop every image to the Tripper display before saving.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+        }
+        if (sourcePreview != null) {
+            Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
+                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("TRIPPER PREVIEW · 526 × 300", color = MaterialTheme.colorScheme.primary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Box(Modifier.fillMaxWidth().aspectRatio(526f / 300f).clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surface)) {
+                        Image(
+                            bitmap = sourcePreview!!.asImageBitmap(),
+                            contentDescription = "Wallpaper crop preview",
+                            modifier = Modifier.fillMaxSize(),
+                            contentScale = ContentScale.Crop,
+                            alignment = androidx.compose.ui.Alignment.BiasAlignment(cropX, cropY)
+                        )
+                    }
+                    Text("Horizontal framing", fontWeight = FontWeight.SemiBold)
+                    Slider(value = cropX, onValueChange = { cropX = it }, valueRange = -1f..1f)
+                    Text("Vertical framing", fontWeight = FontWeight.SemiBold)
+                    Slider(value = cropY, onValueChange = { cropY = it }, valueRange = -1f..1f)
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlinedButton(onClick = { selectedUri = null; sourcePreview?.recycle(); sourcePreview = null }, modifier = Modifier.weight(1f)) { Text("Cancel") }
+                        Button(
+                            onClick = { selectedUri?.let { vm.setWallpaperFromUri(it, cropX, cropY) } },
+                            modifier = Modifier.weight(1f),
+                            enabled = !ui.wallpaperSaving && !loadingPreview
+                        ) { Text(if (ui.wallpaperSaving) "Saving…" else "Use this crop") }
+                    }
+                }
+            }
+        } else {
+            Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(if (ui.wallpaperPath == null) "No custom wallpaper" else "Wallpaper saved for your Tripper", fontWeight = FontWeight.SemiBold)
+                    if (ui.wallpaperPath != null && ui.wallpaperKind != DashWallpaperKind.VIDEO) {
+                        val saved = remember(ui.wallpaperPath) { BitmapFactory.decodeFile(ui.wallpaperPath)?.asImageBitmap() }
+                        if (saved != null) Image(saved, contentDescription = "Current Tripper wallpaper", modifier = Modifier.fillMaxWidth().aspectRatio(526f/300f).clip(RoundedCornerShape(14.dp)), contentScale = ContentScale.FillBounds)
+                    }
+                    Button(onClick = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, modifier = Modifier.fillMaxWidth(), enabled = !ui.wallpaperSaving) {
+                        Text(if (loadingPreview) "Preparing preview…" else "Choose wallpaper")
+                    }
+                    if (ui.wallpaperPath != null) OutlinedButton(onClick = { vm.clearWallpaper() }, modifier = Modifier.fillMaxWidth(), enabled = !ui.wallpaperSaving) { Text("Remove wallpaper") }
+                }
+            }
+        }
+        ui.wallpaperError?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp) }
+        if (loadingPreview) LinearProgressIndicator(Modifier.fillMaxWidth())
+        Text("Images are resized and cropped before being sent to the dash, reducing memory use and import delays.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+    }
+}
+""")
+
+# Downsample image decoding in the persistent wallpaper store before allocating a bitmap.
+store = base/"data/DashWallpaperStore.kt"
+st = store.read_text()
+start = st.index("    private fun decode(uri: Uri): Bitmap {")
+end = st.index("\n    private fun renderToDash(", start)
+st = st[:start] + """    private fun decode(uri: Uri): Bitmap {
+        val maxSide = 1600
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val src = ImageDecoder.createSource(context.contentResolver, uri)
+            ImageDecoder.decodeBitmap(src) { decoder, info, _ ->
+                val scale = minOf(maxSide.toFloat() / info.size.width, maxSide.toFloat() / info.size.height, 1f)
+                decoder.setTargetSize(
+                    (info.size.width * scale).toInt().coerceAtLeast(1),
+                    (info.size.height * scale).toInt().coerceAtLeast(1),
+                )
+                decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                decoder.isMutableRequired = false
+            }
+        } else {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            context.contentResolver.openInputStream(uri).use { input ->
+                requireNotNull(input) { "Unable to open wallpaper image" }
+                BitmapFactory.decodeStream(input, null, bounds)
+            }
+            var sample = 1
+            while (bounds.outWidth / sample > maxSide || bounds.outHeight / sample > maxSide) sample *= 2
+            val options = BitmapFactory.Options().apply {
+                inSampleSize = sample
+                inPreferredConfig = Bitmap.Config.RGB_565
+            }
+            context.contentResolver.openInputStream(uri).use { input ->
+                requireNotNull(BitmapFactory.decodeStream(input, null, options)) { "Unable to decode wallpaper image" }
+            }
+        }
+    }
+""" + st[end:]
+store.write_text(st)
