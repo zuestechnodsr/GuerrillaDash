@@ -1364,3 +1364,67 @@ st = st[:start] + """    private fun decode(uri: Uri): Bitmap {
     }
 """ + st[end:]
 store.write_text(st)
+
+
+# Tripper idle lock-screen overlay: subtle gold clock and live GPS position on top
+# of the user's wallpaper. This is drawn into the actual 526x300 H.264 dash frame,
+# not merely into the phone preview.
+vm_file = base/"viewmodel/DashViewModel.kt"
+vm_src = vm_file.read_text()
+if "drawDaikichiIdleLockscreen(canvas" not in vm_src:
+    vm_src = vm_src.replace(
+        """            drawCallOverlay(canvas, bmp.width, bmp.height)
+            return""",
+        """            drawDaikichiIdleLockscreen(canvas, loc?.latitude, loc?.longitude)
+            drawCallOverlay(canvas, bmp.width, bmp.height)
+            return""",
+        1
+    )
+    anchor = "    private val callOverlayBackground by lazy {"
+    overlay = """    private val idleClockPaint by lazy {
+        android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xFFE5BD70.toInt()
+            textSize = 25f
+            typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+            setShadowLayer(5f, 0f, 1f, 0x99000000.toInt())
+        }
+    }
+    private val idleMetaPaint by lazy {
+        android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xE6FFFFFF.toInt()
+            textSize = 10f
+            typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.NORMAL)
+            setShadowLayer(3f, 0f, 1f, 0xCC000000.toInt())
+        }
+    }
+    private val idleScrimPaint by lazy {
+        android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0x55070B12
+        }
+    }
+
+    private fun drawDaikichiIdleLockscreen(canvas: Canvas, latitude: Double?, longitude: Double?) {
+        val w = canvas.width.toFloat()
+        val h = canvas.height.toFloat()
+        // Small translucent lower-left glass panel; most of the wallpaper remains clear.
+        canvas.drawRoundRect(12f, h - 66f, 178f, h - 10f, 9f, 9f, idleScrimPaint)
+        val now = java.text.SimpleDateFormat("h:mm", java.util.Locale.getDefault())
+            .format(java.util.Date())
+        canvas.drawText(now, 22f, h - 36f, idleClockPaint)
+        val date = java.text.SimpleDateFormat("EEE, d MMM", java.util.Locale.getDefault())
+            .format(java.util.Date())
+        canvas.drawText(date, 23f, h - 20f, idleMetaPaint)
+        val position = if (latitude != null && longitude != null)
+            String.format(java.util.Locale.US, "%.3f°, %.3f°", latitude, longitude)
+        else "Waiting for GPS"
+        canvas.drawText(position, w - 12f, h - 15f, idleMetaPaint.apply {
+            textAlign = android.graphics.Paint.Align.RIGHT
+        })
+        idleMetaPaint.textAlign = android.graphics.Paint.Align.LEFT
+    }
+
+"""
+    if anchor not in vm_src:
+        raise SystemExit("Unable to locate call overlay anchor for idle lock-screen renderer")
+    vm_src = vm_src.replace(anchor, overlay + anchor, 1)
+    vm_file.write_text(vm_src)
