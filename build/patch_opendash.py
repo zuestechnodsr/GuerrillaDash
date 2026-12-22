@@ -244,7 +244,7 @@ edit(base/"viewmodel/DashViewModel.kt",
 import re
 def brand_literal(match):
     value = match.group(0)
-    return re.sub(r"(?i)open\\s*-?\\s*dash|grr\\s+console", "Daikichi", value)
+    return re.sub(r"(?i)open\s*-?\s*dash|grr\s+console", "Daikichi", value)
 
 for source in Path("app/src/main").rglob("*"):
     if source.suffix not in {".kt", ".xml"}:
@@ -252,7 +252,7 @@ for source in Path("app/src/main").rglob("*"):
     content = source.read_text()
     if source.suffix == ".kt":
         # Include normal and triple-quoted Kotlin string literals, not identifiers.
-        pattern = r'"""[\\s\\S]*?"""|"(?:\\\\.|[^"\\\\])*"'
+        pattern = r'"""[\s\S]*?"""|"(?:\\.|[^"\\])*"'
         updated = re.sub(pattern, brand_literal, content)
     else:
         # XML user-facing text and attribute values; leave resource identifiers intact.
