@@ -255,8 +255,10 @@ for source in Path("app/src/main").rglob("*"):
         pattern = r'"""[\s\S]*?"""|"(?:\\.|[^"\\])*"'
         updated = re.sub(pattern, brand_literal, content)
     else:
-        # XML user-facing text and attribute values; leave resource identifiers intact.
-        updated = re.sub(r'>[^<]*<|="[^"]*"', brand_literal, content)
+        # XML element text and android:label values are user-facing.
+        # Never rewrite android:name, authorities, styles, or component class references.
+        updated = re.sub(r'>[^<]*<', brand_literal, content)
+        updated = re.sub(r'(android:label=")([^"]*)(")', lambda m: m.group(1) + re.sub(r"(?i)open\\s*-?\\s*dash|grr\\s+console", "Daikichi", m.group(2)) + m.group(3), updated)
     if updated != content:
         source.write_text(updated)
 
