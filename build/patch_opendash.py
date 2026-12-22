@@ -1627,22 +1627,7 @@ nav_src = nav_src.replace(
 nav_file.write_text(nav_src)
 
 
-# Stale HomeScreen argument cleanup is performed by the deterministic block below.
-
-
-# Final deterministic cleanup: remove only the stale argument in the HomeScreen call block.
-nav_file = base/"ui/navigation/AppNavigation.kt"
-nav_src = nav_file.read_text()
-hs = nav_src.find("HomeScreen(")
-ve = nav_src.find("composable(Screen.Vehicles.route)", hs)
-if hs < 0 or ve < 0:
-    raise SystemExit("Could not isolate HomeScreen call block")
-block = nav_src[hs:ve]
-block2 = "\n".join(line for line in block.split("\n") if "routeViewModel = routeViewModel," not in line)
-if block2 == block:
-    raise SystemExit("HomeScreen routeViewModel argument was not present for cleanup")
-nav_file.write_text(nav_src[:hs] + block2 + nav_src[ve:])
-
+# Stale HomeScreen argument cleanup is handled below by matching parentheses.
 
 # Repair HomeScreen call cleanup using the matching closing parenthesis, independent of removed routes.
 nav_file = base/"ui/navigation/AppNavigation.kt"
