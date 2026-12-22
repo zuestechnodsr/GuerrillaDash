@@ -1643,3 +1643,17 @@ if removed == 0:
     raise SystemExit("Stale routeViewModel argument not found inside HomeScreen call")
 nav_src = nav_src[:home_start] + home_call + nav_src[home_end:]
 nav_file.write_text(nav_src)
+
+
+# Final deterministic cleanup: remove only the stale argument in the HomeScreen call block.
+nav_file = base/"ui/navigation/AppNavigation.kt"
+nav_src = nav_file.read_text()
+hs = nav_src.find("HomeScreen(")
+ve = nav_src.find("composable(Screen.Vehicles.route)", hs)
+if hs < 0 or ve < 0:
+    raise SystemExit("Could not isolate HomeScreen call block")
+block = nav_src[hs:ve]
+block2 = "\n".join(line for line in block.split("\n") if "routeViewModel = routeViewModel," not in line)
+if block2 == block:
+    raise SystemExit("HomeScreen routeViewModel argument was not present for cleanup")
+nav_file.write_text(nav_src[:hs] + block2 + nav_src[ve:])
