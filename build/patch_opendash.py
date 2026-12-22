@@ -1627,22 +1627,7 @@ nav_src = nav_src.replace(
 nav_file.write_text(nav_src)
 
 
-# Robustly strip stale routeViewModel argument from the HomeScreen call after UI promotion.
-import re
-nav_file = base/"ui/navigation/AppNavigation.kt"
-nav_src = nav_file.read_text()
-home_start = nav_src.find("HomeScreen(")
-if home_start < 0:
-    raise SystemExit("HomeScreen call not found in AppNavigation")
-home_end = nav_src.find("\\n                    )", home_start)
-if home_end < 0:
-    raise SystemExit("HomeScreen call boundary not found in AppNavigation")
-home_call = nav_src[home_start:home_end]
-home_call, removed = re.subn(r"(?m)^\\s*routeViewModel\\s*=\\s*routeViewModel,\\s*\\n", "", home_call)
-if removed == 0:
-    raise SystemExit("Stale routeViewModel argument not found inside HomeScreen call")
-nav_src = nav_src[:home_start] + home_call + nav_src[home_end:]
-nav_file.write_text(nav_src)
+# Stale HomeScreen argument cleanup is performed by the deterministic block below.
 
 
 # Final deterministic cleanup: remove only the stale argument in the HomeScreen call block.
