@@ -1288,7 +1288,7 @@ fun WallpaperScreen(vm: DashViewModel = viewModel()) {
                             contentDescription = "Wallpaper crop preview",
                             modifier = Modifier.fillMaxSize(),
                             contentScale = ContentScale.Crop,
-                            alignment = androidx.compose.ui.Alignment.BiasAlignment(cropX, cropY)
+                            alignment = androidx.compose.ui.BiasAlignment(cropX, cropY)
                         )
                     }
                     Text("Horizontal framing", fontWeight = FontWeight.SemiBold)
