@@ -998,3 +998,18 @@ if "vm.startMediaForUi()" not in ms:
         '    val access = remember { mutableStateOf(MediaInfoProvider.isAccessGranted(context)) }\n    DisposableEffect(vm) { vm.startMediaForUi(); onDispose { vm.stopMediaForUi() } }'
     )
 music.write_text(ms)
+
+
+# Normalize the generated navigation declarations: earlier branding patches may
+# already have inserted Music, so retain exactly one route object and one tab.
+nav = base/"ui/navigation/AppNavigation.kt"
+lines = nav.read_text().splitlines()
+seen_music_object = False
+out = []
+for line in lines:
+    if 'object Music : Screen("music")' in line:
+        if seen_music_object:
+            continue
+        seen_music_object = True
+    out.append(line)
+nav.write_text("\n".join(out) + "\n")
