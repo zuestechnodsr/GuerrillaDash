@@ -239,16 +239,24 @@ edit(base/"viewmodel/DashViewModel.kt",
 # The workflow branding step sets the Android launcher label to Daikichi.
 
 
-# Rebrand user-facing OpenDash text while leaving package names and Kotlin symbols intact.
+# Normalise every user-visible product marker to Daikichi.
+# Kotlin identifiers/package names (OpenDashIcons, com.example.opendash, etc.) remain unchanged.
 import re
+def brand_literal(match):
+    value = match.group(0)
+    return re.sub(r"(?i)open\\s*-?\\s*dash|grr\\s+console", "Daikichi", value)
+
 for source in Path("app/src/main").rglob("*"):
     if source.suffix not in {".kt", ".xml"}:
         continue
     content = source.read_text()
-    updated = re.sub(r'(?<=[">])OpenDash(?=[<"])', 'GRR Console', content)
-    updated = updated.replace('"OpenDash"', '"GRR Console"')
-    updated = updated.replace('"Daikichi"', '"GRR Console"')
-    updated = updated.replace('>Daikichi<', '>GRR Console<')
+    if source.suffix == ".kt":
+        # Include normal and triple-quoted Kotlin string literals, not identifiers.
+        pattern = r'"""[\\s\\S]*?"""|"(?:\\\\.|[^"\\\\])*"'
+        updated = re.sub(pattern, brand_literal, content)
+    else:
+        # XML user-facing text and attribute values; leave resource identifiers intact.
+        updated = re.sub(r'>[^<]*<|="[^"]*"', brand_literal, content)
     if updated != content:
         source.write_text(updated)
 
