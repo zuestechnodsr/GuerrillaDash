@@ -2741,3 +2741,27 @@ if strings.exists():
     st = strings.read_text()
     st = _brand_re.sub(r'(<string\\s+name="app_name">).*?(</string>)', r'\\1Daikichi\\2', st, count=1)
     strings.write_text(st)
+
+
+# Final, bounded More-screen cleanup: wallpaper lives only in its own tab,
+# and the unsupported Firebase/local-only sync panel is removed completely.
+settings_file = base/"ui/screens/SettingsScreen.kt"
+settings_src = settings_file.read_text()
+import re as _settings_re
+settings_src, wallpaper_section_count = _settings_re.subn(
+    r'(?ms)^\\s*SectionLabel\\("Dash Wallpaper"\\)\\s*.*?(?=^\\s*SectionLabel\\("Voice & guidance"\\))',
+    '',
+    settings_src,
+    count=1,
+)
+settings_src, sync_section_count = _settings_re.subn(
+    r'(?ms)^\\s*SectionLabel\\("Sync"\\)\\s*.*?(?=^\\s*Spacer\\(Modifier\\.height\\(22\\.dp\\)\\))',
+    '',
+    settings_src,
+    count=1,
+)
+if wallpaper_section_count != 1:
+    raise SystemExit(f"Expected one Dash Wallpaper section in More settings, found {wallpaper_section_count}")
+if sync_section_count != 1:
+    raise SystemExit(f"Expected one Sync section in More settings, found {sync_section_count}")
+settings_file.write_text(settings_src)
