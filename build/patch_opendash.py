@@ -2409,6 +2409,22 @@ fun DashScreen(
             }
         }
 
+        if (ui.destLatLng != null) {
+            OpenDashBtn(
+                label = "Exit Navigation",
+                onClick = {
+                    vm.exitNavigation()
+                    routeViewModel.clear()
+                    placeQuery = ""
+                    searchFocused = false
+                },
+                icon = OpenDashIcons.Home,
+                variant = BtnVariant.Secondary,
+                size = BtnSize.Md,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+
         Column {
             androidx.compose.material3.OutlinedTextField(
                 value = placeQuery, onValueChange = { placeQuery = it },
