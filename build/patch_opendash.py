@@ -2689,3 +2689,69 @@ if '"Tripper display mode"' not in settings_src:
     if anchor not in settings_src: raise SystemExit("SettingsScreen Tripper display insertion point missing")
     settings_src = settings_src.replace(anchor, ui + anchor, 1)
     settings_file.write_text(settings_src)
+
+
+# ── Daikichi follow-up: real disconnect, wallpaper tab, launcher label ───────
+# A Tripper hotspot disappearing is a vehicle disconnect, not a reason to
+# reconnect forever. Stop the stream and clear the rider-facing connected state.
+wifi_file = base/"dash/DashWifiManager.kt"
+wifi_src = wifi_file.read_text()
+wifi_src = wifi_src.replace(
+    '                if (wantConnected) scheduleReconnect()',
+    '                // Vehicle power-off means the rider intentionally lost the dash.\n                // Do not keep the app showing a live wallpaper or reconnect loop.\n                wantConnected = false\n                reconnectJob?.cancel()\n                _state.value = WifiState(status = WifiConnStatus.IDLE)'
+)
+wifi_file.write_text(wifi_src)
+
+# Make a fresh connection advance the selected wallpaper gallery once.
+vm_file = base/"viewmodel/DashViewModel.kt"
+vm_src = vm_file.read_text()
+needle = '    fun connect() {\n        userWantsConnection = true'
+if needle in vm_src and 'cycleWallpaper(1)\n        userWantsConnection = true' not in vm_src:
+    vm_src = vm_src.replace(needle, '    fun connect() {\n        cycleWallpaper(1)\n        userWantsConnection = true', 1)
+
+# In Navigation mode the learned centre key is deliberately consumed without
+# triggering the idle/lockscreen view; in Music mode it remains Play/Pause.
+if 'centreCode >= 0 && code == centreCode -> "Centre key reserved in Navigation"' not in vm_src:
+    vm_src = vm_src.replace(
+        '                    showMusicScreen && code == rightCode -> {\n                        mediaInfo.skipNext()',
+        '                    !showMusicScreen && centreCode >= 0 && code == centreCode -> "Centre key reserved in Navigation"\n                    showMusicScreen && code == rightCode -> {\n                        mediaInfo.skipNext()',
+        1
+    )
+vm_file.write_text(vm_src)
+
+# Remove the obsolete local-only sync panel and the wallpaper management section
+# from More/Settings; the dedicated Wallpaper tab remains the only editor.
+settings_file = base/"ui/screens/SettingsScreen.kt"
+settings_src = settings_file.read_text()
+lines = settings_src.splitlines(True)
+out = []
+i = 0
+while i < len(lines):
+    line = lines[i]
+    low = line.lower()
+    if 'sectionlabel(' in low and ('wallpaper' in low or 'sync' in low):
+        i += 1
+        while i < len(lines) and 'sectionlabel(' not in lines[i].lower():
+            # Stop before the next top-level settings section only.
+            i += 1
+        continue
+    out.append(line)
+    i += 1
+settings_src = ''.join(out)
+settings_src = settings_src.replace(
+    'The Android launcher label stays GRR Console.',
+    'The Android launcher label is Daikichi.'
+)
+settings_file.write_text(settings_src)
+
+# Keep the manifest launcher label explicit and consistent with the in-app brand.
+manifest = base/"app/src/main/AndroidManifest.xml"
+if manifest.exists():
+    m = manifest.read_text().replace('android:label="GRR Console"', 'android:label="@string/app_name"')
+    manifest.write_text(m)
+strings = base/"app/src/main/res/values/strings.xml"
+if strings.exists():
+    import re as _brand_re
+    st = strings.read_text()
+    st = _brand_re.sub(r'(<string\\s+name="app_name">).*?(</string>)', r'\\1Daikichi\\2', st, count=1)
+    strings.write_text(st)
