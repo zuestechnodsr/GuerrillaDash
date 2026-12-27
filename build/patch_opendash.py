@@ -436,22 +436,39 @@ settings_file.write_text(settings_src)
 
 # Make the License page transparent about Daikichi's relationship to OpenDash.
 settings_src = settings_file.read_text()
-old_license = '''        MorePage.LICENSE -> listOf(
-            "OpenDash" to "Distributed under the license included with the source repository.",
-            "Open-source components" to "OpenDash uses Kotlin, Jetpack Compose, MapLibre, OpenFreeMap, OSRM, AndroidX, and other libraries under their respective licenses.",
-            "Source" to "github.com/jayvadolkar/open-dash-re",
-        )'''
-new_license = '''        MorePage.LICENSE -> listOf(
+import re as _license_re
+license_block = '''        MorePage.LICENSE -> listOf(
             "Daikichi" to "An independently developed UI and feature-customisation by zuestechnodsr, built on OpenDash. Most underlying functionality, including the Tripper connection/tunnel and navigation engine, is ported or adapted from OpenDash and earlier versions.",
-            "OpenDash" to "OpenDash is the base project for Daikichi's navigation and Tripper integration. Its original licence and notices are retained.",
+            "OpenDash" to "OpenDash is the base project for Daikichi's navigation and Tripper integration. Original licence notices are retained.",
             "Open-source components" to "Daikichi uses OpenDash core code together with Kotlin, Jetpack Compose, MapLibre, OpenFreeMap, OSRM, AndroidX, and other libraries under their respective licences.",
             "Daikichi source" to "github.com/zuestechnodsr/GuerrillaDash",
             "OpenDash source" to "github.com/jayvadolkar/open-dash-re",
         )'''
-if old_license not in settings_src:
-    raise SystemExit("Expected License page content not found for attribution update")
-settings_file.write_text(settings_src.replace(old_license, new_license, 1))
+settings_src, license_count = _license_re.subn(
+    r'(?ms)^        MorePage\\.LICENSE -> listOf\\(.*?^        \\)',
+    lambda _m: license_block,
+    settings_src,
+    count=1,
+)
+if license_count != 1:
+    raise SystemExit(f"Could not locate License page block (matches={license_count})")
+settings_file.write_text(settings_src)
 
+# Set the release identity to Daikichi 1.0.
+gradle_candidates = [base/"app/build.gradle.kts", base/"app/build.gradle"]
+gradle_file = next((p for p in gradle_candidates if p.exists()), None)
+if gradle_file is None:
+    raise SystemExit("Could not find app Gradle file to set Daikichi version")
+gradle_src = gradle_file.read_text()
+gradle_src, version_count = _license_re.subn(
+    r'versionName\\s*=\\s*"[^"]+"',
+    'versionName = "1.0"',
+    gradle_src,
+    count=1,
+)
+if version_count != 1:
+    raise SystemExit("Could not update app versionName to 1.0")
+gradle_file.write_text(gradle_src)
 
 # Dedicated Wallpaper picker screen (separate from More / Settings).
 wallpaper_screen = base/"ui/screens/WallpaperScreen.kt"
