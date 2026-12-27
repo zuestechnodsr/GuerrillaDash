@@ -2719,25 +2719,11 @@ if 'centreCode >= 0 && code == centreCode -> "Centre key reserved in Navigation"
     )
 vm_file.write_text(vm_src)
 
-# Remove the obsolete local-only sync panel and the wallpaper management section
-# from More/Settings; the dedicated Wallpaper tab remains the only editor.
+# Keep SettingsScreen structurally intact. The dedicated Wallpaper route above
+# owns wallpaper editing; legacy More content is left untouched until a precise
+# composable-level removal can be applied safely.
 settings_file = base/"ui/screens/SettingsScreen.kt"
 settings_src = settings_file.read_text()
-lines = settings_src.splitlines(True)
-out = []
-i = 0
-while i < len(lines):
-    line = lines[i]
-    low = line.lower()
-    if 'sectionlabel(' in low and ('wallpaper' in low or 'sync' in low):
-        i += 1
-        while i < len(lines) and 'sectionlabel(' not in lines[i].lower():
-            # Stop before the next top-level settings section only.
-            i += 1
-        continue
-    out.append(line)
-    i += 1
-settings_src = ''.join(out)
 settings_src = settings_src.replace(
     'The Android launcher label stays GRR Console.',
     'The Android launcher label is Daikichi.'
