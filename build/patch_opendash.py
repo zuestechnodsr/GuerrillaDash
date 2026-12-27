@@ -2485,11 +2485,11 @@ exit_nav_block = """            if (dest != null) {
             }
 
 """
-route_anchor = '            Spacer(Modifier.height(12.dp))\n\n            Eyebrow("Destination", Modifier.padding(bottom = 6.dp))'
+route_anchor = '            Spacer(Modifier.height(14.dp))\n            Eyebrow("Destination", Modifier.padding(bottom = 6.dp))'
 if 'label = "Exit Navigation"' not in route_src:
     if route_anchor not in route_src:
         raise SystemExit("RouteScreen mobile Exit Navigation insertion point not found")
-    route_src = route_src.replace(route_anchor, '            Spacer(Modifier.height(12.dp))\n\n' + exit_nav_block + '            Eyebrow("Destination", Modifier.padding(bottom = 6.dp))', 1)
+    route_src = route_src.replace(route_anchor, '            Spacer(Modifier.height(14.dp))\n' + exit_nav_block + '            Eyebrow("Destination", Modifier.padding(bottom = 6.dp))', 1)
 route_screen.write_text(route_src)
 
 
