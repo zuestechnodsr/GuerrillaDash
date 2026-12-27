@@ -37,8 +37,8 @@ jobs:
         run: |
           python3 -m pip install --quiet pillow
           curl --fail --location --retry 6 --retry-all-errors --retry-delay 3 --retry-max-time 90 \
-  "https://raw.githubusercontent.com/zuestechnodsr/GuerrillaDash/native-dash-companion/build/2eff10121b78d15c7164532e8dfe59f04c30db2159bac2e9cd06424f72f19e14.png" \
-  --output /tmp/grr_launcher.png
+          "https://raw.githubusercontent.com/zuestechnodsr/GuerrillaDash/native-dash-companion/build/2eff10121b78d15c7164532e8dfe59f04c30db2159bac2e9cd06424f72f19e14.png" \
+          --output /tmp/grr_launcher.png
           python3 - <<'PY'
           from PIL import Image
           from pathlib import Path
