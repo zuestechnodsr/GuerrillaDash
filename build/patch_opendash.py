@@ -1843,3 +1843,309 @@ if 'append("media:")' not in vm_src:
                 }
             } else {""", 1)
 vm_file.write_text(vm_src)
+
+
+# ── Tripper music visual refresh + in-app OpenStreetMap place search ───────────
+# Keep the phone Home UI and the already-working joystick mappings untouched.
+models = base/"media/MediaModels.kt"
+model_src = models.read_text()
+if "val durationMs: Long" not in model_src:
+    model_src = model_src.replace(
+        "    val isPlaying: Boolean = false,\n)",
+        """    val isPlaying: Boolean = false,
+    val durationMs: Long = 0L,
+    val positionMs: Long = 0L,
+    val playbackSpeed: Float = 1f,
+    val positionUpdatedAtMs: Long = 0L,
+)"""
+    )
+models.write_text(model_src)
+
+provider = base/"media/MediaInfoProvider.kt"
+ps = provider.read_text()
+ps = ps.replace(
+    "lastRequestedPlayback?.takeIf { it != observedPlaying }?.not() ?: !observedPlaying",
+    "lastRequestedPlayback?.takeIf { it != observedPlaying } ?: !observedPlaying"
+)
+ps = ps.replace(
+    "_nowPlaying.value = NowPlaying(title, album, artist, art, controller?.playbackState?.state == PlaybackState.STATE_PLAYING)",
+    """val playback = controller?.playbackState
+        val duration = metadata.getLong(MediaMetadata.METADATA_KEY_DURATION).coerceAtLeast(0L)
+        _nowPlaying.value = NowPlaying(
+            title, album, artist, art,
+            playback?.state == PlaybackState.STATE_PLAYING,
+            duration,
+            playback?.position?.coerceAtLeast(0L) ?: 0L,
+            playback?.playbackSpeed ?: 1f,
+            android.os.SystemClock.elapsedRealtime(),
+        )"""
+)
+provider.write_text(ps)
+
+vm_file = base/"viewmodel/DashViewModel.kt"
+vm_src = vm_file.read_text()
+draw_start = vm_src.find("    private fun drawDaikichiMediaScreen(")
+draw_end = vm_src.find("    private val callOverlayBackground", draw_start)
+if draw_start < 0 or draw_end < 0:
+    raise SystemExit("Cannot locate Tripper music renderer for safe replacement")
+new_draw = """    private fun drawDaikichiMediaScreen(
+        canvas: Canvas,
+        title: String,
+        artist: String,
+        album: String,
+        artwork: Bitmap?,
+    ) {
+        val w = canvas.width.toFloat()
+        val h = canvas.height.toFloat()
+        val bg = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG or android.graphics.Paint.FILTER_BITMAP_FLAG)
+        canvas.drawColor(0xFF080C13.toInt())
+        if (artwork != null && !artwork.isRecycled && artwork.width > 0 && artwork.height > 0) {
+            runCatching {
+                val tiny = Bitmap.createScaledBitmap(artwork, 22, 13, true)
+                val blurred = Bitmap.createScaledBitmap(tiny, w.toInt(), h.toInt(), true)
+                canvas.drawBitmap(blurred, null, android.graphics.RectF(0f, 0f, w, h), bg)
+                if (tiny !== artwork && !tiny.isRecycled) tiny.recycle()
+                if (blurred !== tiny && blurred !== artwork && !blurred.isRecycled) blurred.recycle()
+            }
+        }
+        canvas.drawRect(0f, 0f, w, h, android.graphics.Paint().apply { color = 0xB900070F.toInt() })
+
+        val centerX = w / 2f
+        val artSize = 132f
+        val artRect = android.graphics.RectF(centerX - artSize / 2f, 12f, centerX + artSize / 2f, 12f + artSize)
+        if (artwork != null && !artwork.isRecycled && artwork.width > 0 && artwork.height > 0) {
+            val save = canvas.save()
+            canvas.clipPath(android.graphics.Path().apply {
+                addRoundRect(artRect, 9f, 9f, android.graphics.Path.Direction.CW)
+            })
+            val scale = minOf(artSize / artwork.width, artSize / artwork.height)
+            val dw = artwork.width * scale
+            val dh = artwork.height * scale
+            val dst = android.graphics.RectF(
+                centerX - dw / 2f, artRect.centerY() - dh / 2f,
+                centerX + dw / 2f, artRect.centerY() + dh / 2f
+            )
+            canvas.drawBitmap(artwork, null, dst, bg)
+            canvas.restoreToCount(save)
+        } else {
+            canvas.drawRoundRect(artRect, 9f, 9f, daikichiMediaPanel)
+            val note = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                color = 0xFFE5BD70.toInt(); textSize = 52f; textAlign = android.graphics.Paint.Align.CENTER
+            }
+            canvas.drawText("♫", centerX, artRect.centerY() + 18f, note)
+        }
+
+        fun centered(text: String, y: Float, paint: android.graphics.Paint, maxWidth: Float = w - 32f) {
+            var value = text
+            while (value.isNotEmpty() && paint.measureText(value) > maxWidth) value = value.dropLast(1)
+            if (value != text) value += "…"
+            paint.textAlign = android.graphics.Paint.Align.CENTER
+            canvas.drawText(value, centerX, y, paint)
+        }
+        val titlePaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.WHITE; textSize = 18f
+            typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
+        }
+        val artistPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xFFE0E7F0.toInt(); textSize = 12f
+            typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.NORMAL)
+        }
+        centered(title.ifBlank { "Unknown track" }, 165f, titlePaint)
+        centered(artist.ifBlank { album }, 183f, artistPaint)
+
+        val media = mediaInfo.nowPlaying.value
+        val duration = media?.durationMs?.coerceAtLeast(0L) ?: 0L
+        val elapsed = if (media == null) 0L else {
+            val extra = if (media.isPlaying) ((android.os.SystemClock.elapsedRealtime() - media.positionUpdatedAtMs).coerceAtLeast(0L) * media.playbackSpeed).toLong() else 0L
+            (media.positionMs + extra).coerceIn(0L, if (duration > 0L) duration else Long.MAX_VALUE)
+        }
+        val barLeft = 46f
+        val barRight = w - 46f
+        val barY = 211f
+        val trackPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0x77FFFFFF.toInt(); strokeWidth = 3.5f; strokeCap = android.graphics.Paint.Cap.ROUND
+        }
+        val progressPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xFFE5BD70.toInt(); strokeWidth = 3.5f; strokeCap = android.graphics.Paint.Cap.ROUND
+        }
+        canvas.drawLine(barLeft, barY, barRight, barY, trackPaint)
+        val fraction = if (duration > 0L) (elapsed.toFloat() / duration).coerceIn(0f, 1f) else 0f
+        canvas.drawLine(barLeft, barY, barLeft + (barRight - barLeft) * fraction, barY, progressPaint)
+
+        fun time(ms: Long): String {
+            val sec = (ms / 1000L).coerceAtLeast(0L)
+            return "%d:%02d".format(sec / 60L, sec % 60L)
+        }
+        val timePaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xFFE0E7F0.toInt(); textSize = 10f
+            typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.NORMAL)
+        }
+        timePaint.textAlign = android.graphics.Paint.Align.LEFT
+        canvas.drawText(time(elapsed), barLeft, 229f, timePaint)
+        timePaint.textAlign = android.graphics.Paint.Align.RIGHT
+        canvas.drawText(if (duration > 0L) time(duration) else "--:--", barRight, 229f, timePaint)
+
+        val controlY = 265f
+        val iconPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.WHITE; style = android.graphics.Paint.Style.FILL
+        }
+        val mutedPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xFFE5BD70.toInt(); style = android.graphics.Paint.Style.FILL
+        }
+        fun triangle(cx: Float, cy: Float, direction: Int, paint: android.graphics.Paint) {
+            val path = android.graphics.Path()
+            if (direction < 0) {
+                path.moveTo(cx + 8f, cy - 10f); path.lineTo(cx - 7f, cy); path.lineTo(cx + 8f, cy + 10f)
+            } else {
+                path.moveTo(cx - 8f, cy - 10f); path.lineTo(cx + 7f, cy); path.lineTo(cx - 8f, cy + 10f)
+            }
+            path.close(); canvas.drawPath(path, paint)
+        }
+        val prevX = centerX - 66f
+        val nextX = centerX + 66f
+        canvas.drawRect(prevX - 12f, controlY - 10f, prevX - 9f, controlY + 10f, iconPaint)
+        triangle(prevX + 1f, controlY, -1, iconPaint)
+        canvas.drawCircle(centerX, controlY, 19f, mutedPaint)
+        if (media?.isPlaying == true) {
+            val pausePaint = android.graphics.Paint().apply { color = 0xFF111827.toInt() }
+            canvas.drawRoundRect(centerX - 7f, controlY - 9f, centerX - 2f, controlY + 9f, 1f, 1f, pausePaint)
+            canvas.drawRoundRect(centerX + 2f, controlY - 9f, centerX + 7f, controlY + 9f, 1f, 1f, pausePaint)
+        } else {
+            triangle(centerX + 2f, controlY, 1, android.graphics.Paint().apply { color = 0xFF111827.toInt() })
+        }
+        triangle(nextX - 1f, controlY, 1, iconPaint)
+        canvas.drawRect(nextX + 9f, controlY - 10f, nextX + 12f, controlY + 10f, iconPaint)
+    }
+
+"""
+vm_src = vm_src[:draw_start] + new_draw + vm_src[draw_end:]
+vm_file.write_text(vm_src)
+
+# Search OSM places (Photon) and hand selected coordinates into the existing route flow.
+route_vm = base/"viewmodel/RouteViewModel.kt"
+rv = route_vm.read_text()
+if "val searchResults: List<SharedLocation>" not in rv:
+    rv = rv.replace(
+        "    val etaText: String? = null,",
+        "    val etaText: String? = null,\n    val searchResults: List<SharedLocation> = emptyList(),\n    val searchingPlaces: Boolean = false,"
+    )
+if "fun searchPlaces(query: String)" not in rv:
+    anchor = "    fun handleSharedText(text: String) {"
+    search_code = """    private var placeSearchJob: kotlinx.coroutines.Job? = null
+
+    /** Search OpenStreetMap places for the MapLibre route planner. */
+    fun searchPlaces(query: String) {
+        placeSearchJob?.cancel()
+        if (query.trim().length < 3) {
+            _state.value = _state.value.copy(searchResults = emptyList(), searchingPlaces = false)
+            return
+        }
+        _state.value = _state.value.copy(searchingPlaces = true)
+        placeSearchJob = viewModelScope.launch {
+            val results = withContext(Dispatchers.IO) {
+                runCatching {
+                    val encoded = java.net.URLEncoder.encode(query.trim(), "UTF-8")
+                    val url = java.net.URL("https://photon.komoot.io/api/?q=$encoded&limit=6")
+                    val connection = (url.openConnection() as java.net.HttpURLConnection).apply {
+                        connectTimeout = 8000
+                        readTimeout = 8000
+                        setRequestProperty("User-Agent", "Daikichi/1.0 (Android MapLibre place search)")
+                        setRequestProperty("Accept", "application/json")
+                    }
+                    val body = connection.inputStream.bufferedReader().use { it.readText() }
+                    connection.disconnect()
+                    val features = org.json.JSONObject(body).optJSONArray("features")
+                    buildList {
+                        if (features != null) for (i in 0 until features.length()) {
+                            val feature = features.optJSONObject(i) ?: continue
+                            val coords = feature.optJSONObject("geometry")?.optJSONArray("coordinates") ?: continue
+                            if (coords.length() < 2) continue
+                            val props = feature.optJSONObject("properties") ?: org.json.JSONObject()
+                            val parts = listOf(
+                                props.optString("name"),
+                                props.optString("street"),
+                                props.optString("city"),
+                                props.optString("state"),
+                                props.optString("country"),
+                            ).filter { it.isNotBlank() }.distinct()
+                            val name = parts.firstOrNull() ?: query.trim()
+                            val detail = parts.drop(1).joinToString(", ")
+                            add(SharedLocation(
+                                name = if (detail.isBlank()) name else "$name, $detail",
+                                lat = coords.optDouble(1),
+                                lng = coords.optDouble(0),
+                            ))
+                        }
+                    }
+                }.getOrElse {
+                    DebugLog.w(TAG) { "Place search failed: \${it.message}" }
+                    emptyList()
+                }
+            }
+            _state.value = _state.value.copy(searchResults = results, searchingPlaces = false)
+        }
+    }
+
+    fun selectSearchResult(place: SharedLocation) {
+        _state.value = RouteState(destination = place)
+        if (place.lat != null && place.lng != null) computeRoute(place.lat, place.lng)
+    }
+
+"""
+    if anchor not in rv:
+        raise SystemExit("RouteViewModel search insertion anchor missing")
+    rv = rv.replace(anchor, search_code + anchor, 1)
+route_vm.write_text(rv)
+
+route_screen = base/"ui/screens/RouteScreen.kt"
+rs = route_screen.read_text()
+if "var placeQuery by remember" not in rs:
+    rs = rs.replace(
+        "    var sent by remember { mutableStateOf(false) }",
+        """    var placeQuery by remember { mutableStateOf("") }
+    LaunchedEffect(placeQuery) {
+        kotlinx.coroutines.delay(450)
+        routeViewModel.searchPlaces(placeQuery)
+    }
+    var sent by remember { mutableStateOf(false) }"""
+    )
+    anchor = '            Eyebrow("Destination", Modifier.padding(bottom = 6.dp))'
+    search_ui = """            Text(
+                "Find a place",
+                color = TextHi, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(bottom = 7.dp),
+            )
+            androidx.compose.material3.OutlinedTextField(
+                value = placeQuery,
+                onValueChange = { placeQuery = it },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                placeholder = { Text("Search city, address or business") },
+                leadingIcon = { Icon(androidx.compose.material.icons.Icons.Default.Search, contentDescription = null, tint = Gold) },
+                shape = RoundedCornerShape(16.dp),
+            )
+            if (routeState.searchingPlaces) {
+                Text("Searching OpenStreetMap…", color = TextLo, fontSize = 12.sp, modifier = Modifier.padding(top = 7.dp))
+            }
+            routeState.searchResults.forEach { result ->
+                Row(
+                    modifier = Modifier.fillMaxWidth().clickable {
+                        routeViewModel.selectSearchResult(result)
+                        placeQuery = ""
+                    }.padding(vertical = 9.dp, horizontal = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(androidx.compose.material.icons.Icons.Default.LocationOn, contentDescription = null, tint = Gold, modifier = Modifier.size(19.dp))
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(result.name.substringBefore(", "), color = TextHi, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                        Text(result.name.substringAfter(", ", ""), color = TextLo, fontSize = 11.sp, maxLines = 1)
+                    }
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+"""
+    if anchor not in rs:
+        raise SystemExit("RouteScreen destination insertion anchor missing")
+    rs = rs.replace(anchor, search_ui + anchor, 1)
+route_screen.write_text(rs)
