@@ -454,21 +454,7 @@ if license_count != 1:
     raise SystemExit(f"Could not locate License page block (matches={license_count})")
 settings_file.write_text(settings_src)
 
-# Set the release identity to Daikichi 1.0.
-gradle_candidates = [base/"app/build.gradle.kts", base/"app/build.gradle"]
-gradle_file = next((p for p in gradle_candidates if p.exists()), None)
-if gradle_file is None:
-    raise SystemExit("Could not find app Gradle file to set Daikichi version")
-gradle_src = gradle_file.read_text()
-gradle_src, version_count = _license_re.subn(
-    r'versionName\s*=\s*"[^"]+"',
-    'versionName = "1.0"',
-    gradle_src,
-    count=1,
-)
-if version_count != 1:
-    raise SystemExit("Could not update app versionName to 1.0")
-gradle_file.write_text(gradle_src)
+# Version name/code are set in companion-apk.yml (Daikichi 1.0 / versionCode 1).
 
 # Dedicated Wallpaper picker screen (separate from More / Settings).
 wallpaper_screen = base/"ui/screens/WallpaperScreen.kt"
