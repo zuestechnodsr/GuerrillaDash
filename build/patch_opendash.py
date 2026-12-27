@@ -2749,13 +2749,13 @@ settings_file = base/"ui/screens/SettingsScreen.kt"
 settings_src = settings_file.read_text()
 import re as _settings_re
 settings_src, wallpaper_section_count = _settings_re.subn(
-    r'(?ms)^\\s*SectionLabel\\("Dash Wallpaper"\\)\\s*.*?(?=^\\s*SectionLabel\\("Voice & guidance"\\))',
+    r'(?ms)^\s*SectionLabel\("Dash Wallpaper"\)\s*.*?(?=^\s*SectionLabel\("Voice & guidance"\))',
     '',
     settings_src,
     count=1,
 )
 settings_src, sync_section_count = _settings_re.subn(
-    r'(?ms)^\\s*SectionLabel\\("Sync"\\)\\s*.*?(?=^\\s*Spacer\\(Modifier\\.height\\(22\\.dp\\)\\))',
+    r'(?ms)^\s*SectionLabel\("Sync"\)\s*.*?(?=^\s*Spacer\(Modifier\.height\(22\.dp\)\))',
     '',
     settings_src,
     count=1,
