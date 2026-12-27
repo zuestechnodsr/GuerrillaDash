@@ -2472,6 +2472,24 @@ route_screen = base/"ui/screens/RouteScreen.kt"
 route_src = route_screen.read_text()
 route_src = route_src.replace("androidx.compose.material.icons.Icons.Default.Search", "OpenDashIcons.Navi")
 route_src = route_src.replace("androidx.compose.material.icons.Icons.Default.LocationOn", "OpenDashIcons.LocationPin")
+# Mobile-only route exit: keep this below the map preview and above destination details.
+exit_nav_block = """            if (dest != null) {
+                OpenDashBtn(
+                    label = "Exit Navigation",
+                    onClick = { routeViewModel.clear(); sent = false },
+                    icon = OpenDashIcons.Home,
+                    variant = BtnVariant.Secondary,
+                    size = BtnSize.Md,
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 14.dp),
+                )
+            }
+
+"""
+route_anchor = '            Spacer(Modifier.height(12.dp))\n\n            Eyebrow("Destination", Modifier.padding(bottom = 6.dp))'
+if 'label = "Exit Navigation"' not in route_src:
+    if route_anchor not in route_src:
+        raise SystemExit("RouteScreen mobile Exit Navigation insertion point not found")
+    route_src = route_src.replace(route_anchor, '            Spacer(Modifier.height(12.dp))\n\n' + exit_nav_block + '            Eyebrow("Destination", Modifier.padding(bottom = 6.dp))', 1)
 route_screen.write_text(route_src)
 
 
