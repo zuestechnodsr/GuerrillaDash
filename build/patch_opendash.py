@@ -434,6 +434,24 @@ if about_count != 1 or changelog_count != 1:
 settings_src = settings_src.replace('    var updateMessage by remember { mutableStateOf<String?>(null) }\n', '')
 settings_file.write_text(settings_src)
 
+# Make the License page transparent about Daikichi's relationship to OpenDash.
+settings_src = settings_file.read_text()
+old_license = '''        MorePage.LICENSE -> listOf(
+            "OpenDash" to "Distributed under the license included with the source repository.",
+            "Open-source components" to "OpenDash uses Kotlin, Jetpack Compose, MapLibre, OpenFreeMap, OSRM, AndroidX, and other libraries under their respective licenses.",
+            "Source" to "github.com/zuestechnodsr/GuerrillaDash",
+        )'''
+new_license = '''        MorePage.LICENSE -> listOf(
+            "Daikichi" to "An independently developed UI and feature-customisation by zuestechnodsr, built on OpenDash. Most underlying functionality, including the Tripper connection/tunnel and navigation engine, is ported or adapted from OpenDash and earlier versions.",
+            "OpenDash" to "OpenDash is the base project for Daikichi's navigation and Tripper integration. Its original licence and notices are retained.",
+            "Open-source components" to "Daikichi uses OpenDash core code together with Kotlin, Jetpack Compose, MapLibre, OpenFreeMap, OSRM, AndroidX, and other libraries under their respective licences.",
+            "Daikichi source" to "github.com/zuestechnodsr/GuerrillaDash",
+            "OpenDash source" to "github.com/jayvadolkar/open-dash-re",
+        )'''
+if old_license not in settings_src:
+    raise SystemExit("Expected License page content not found for attribution update")
+settings_file.write_text(settings_src.replace(old_license, new_license, 1))
+
 
 # Dedicated Wallpaper picker screen (separate from More / Settings).
 wallpaper_screen = base/"ui/screens/WallpaperScreen.kt"
