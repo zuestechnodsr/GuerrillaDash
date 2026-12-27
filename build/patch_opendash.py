@@ -2149,3 +2149,306 @@ if "var placeQuery by remember" not in rs:
         raise SystemExit("RouteScreen destination insertion anchor missing")
     rs = rs.replace(anchor, search_ui + anchor, 1)
 route_screen.write_text(rs)
+
+
+# ── Rider dashboard redesign: full map, map-options dropdown, search, Wi-Fi prompt ─
+dash_file = base/"ui/screens/DashScreen.kt"
+dash_src = dash_file.read_text()
+start = dash_src.find("@Composable\nfun DashScreen(")
+if start < 0:
+    raise SystemExit("DashScreen composable start not found")
+new_screen = r'''@Composable
+fun DashScreen(
+    vm: DashViewModel = viewModel(),
+    routeViewModel: com.example.opendash.viewmodel.RouteViewModel = viewModel(),
+) {
+    val ui by vm.ui.collectAsState()
+    val routeState by routeViewModel.state.collectAsState()
+    val context = LocalContext.current
+    val essentialPermissions = remember {
+        buildList {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) add(Manifest.permission.NEARBY_WIFI_DEVICES)
+            add(Manifest.permission.ACCESS_FINE_LOCATION)
+        }.toTypedArray()
+    }
+    val requestedPermissions = remember {
+        buildList {
+            addAll(essentialPermissions)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) add(Manifest.permission.POST_NOTIFICATIONS)
+        }.toTypedArray()
+    }
+    fun hasEssentialPermissions() = essentialPermissions.all {
+        ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED
+    }
+    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { results ->
+        if (essentialPermissions.all { results[it] == true }) vm.connect()
+    }
+    val wifiManager = remember {
+        context.applicationContext.getSystemService(android.content.Context.WIFI_SERVICE) as android.net.wifi.WifiManager
+    }
+    var wifiEnabled by remember { mutableStateOf(wifiManager.isWifiEnabled) }
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) wifiEnabled = wifiManager.isWifiEnabled
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    var adjustMode by rememberSaveable { mutableStateOf(true) }
+    var panVelocity by remember { mutableStateOf(Offset.Zero) }
+    var optionsExpanded by remember { mutableStateOf(false) }
+    var placeQuery by rememberSaveable { mutableStateOf("") }
+    var searchFocused by remember { mutableStateOf(false) }
+    val streaming = ui.stage == ConnStage.STREAMING
+
+    LaunchedEffect(panVelocity, adjustMode) {
+        while (adjustMode && (panVelocity.x != 0f || panVelocity.y != 0f)) {
+            vm.panBy(panVelocity.x * 4f, panVelocity.y * 4f)
+            delay(55)
+        }
+    }
+    LaunchedEffect(placeQuery) {
+        if (placeQuery.trim().length >= 3) {
+            delay(400)
+            routeViewModel.searchPlaces(placeQuery)
+            searchFocused = true
+        } else {
+            routeViewModel.searchPlaces("")
+        }
+    }
+
+    fun connectOrOpenWifi() {
+        wifiEnabled = wifiManager.isWifiEnabled
+        if (!wifiEnabled) {
+            runCatching {
+                context.startActivity(android.content.Intent(android.provider.Settings.ACTION_WIFI_SETTINGS).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
+        } else if (hasEssentialPermissions()) vm.connect()
+        else permissionLauncher.launch(requestedPermissions)
+    }
+
+    var autoConnectTried by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(ui.stage, wifiEnabled) {
+        if (!autoConnectTried && ui.stage == ConnStage.OFFLINE && wifiEnabled && hasEssentialPermissions()) {
+            autoConnectTried = true
+            vm.connect()
+        }
+    }
+
+    Column(
+        modifier = Modifier.fillMaxSize().background(Color(0xFF080D16)).padding(horizontal = 14.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        ScreenHeader(
+            eyebrow = "What the rider sees",
+            title = "Guerrilla 450 dash",
+            trailing = {
+                when (ui.stage) {
+                    ConnStage.STREAMING -> OpenDashChip("LIVE", ChipTone.Gold, dot = true)
+                    ConnStage.WIFI, ConnStage.AUTH -> OpenDashChip("Connecting…", ChipTone.Neutral)
+                    ConnStage.ERROR -> OpenDashChip("Error", ChipTone.Alert)
+                    ConnStage.OFFLINE -> OpenDashChip("Offline", ChipTone.Off)
+                }
+            },
+        )
+
+        if (!streaming) {
+            ui.pendingPairingSsid?.let { pending ->
+                OpenDashCard(modifier = Modifier.fillMaxWidth()) {
+                    Text("Pair with this dash?", color = TextHi, fontWeight = FontWeight.SemiBold)
+                    Text(pending, color = Gold, fontSize = 12.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OpenDashBtn("Cancel", onClick = { vm.rejectDiscoveredDash() }, variant = BtnVariant.Ghost, size = BtnSize.Sm)
+                        OpenDashBtn("Pair", onClick = { vm.confirmDiscoveredDash() }, icon = OpenDashIcons.Check, size = BtnSize.Sm)
+                    }
+                }
+            }
+            OpenDashCard(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                        Text(
+                            if (!wifiEnabled) "Wi-Fi is turned off" else when (ui.stage) {
+                                ConnStage.OFFLINE -> "Connect to Tripper Dash"
+                                ConnStage.WIFI -> "Joining \${ui.ssid}…"
+                                ConnStage.AUTH -> "Authenticating with dash…"
+                                ConnStage.ERROR -> "Connection failed"
+                                ConnStage.STREAMING -> "Streaming"
+                            },
+                            color = TextHi, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            if (!wifiEnabled) "Turn on Wi-Fi to connect to your Tripper." else when (ui.stage) {
+                                ConnStage.OFFLINE -> "Wi-Fi + handshake + stream, one tap"
+                                ConnStage.WIFI -> "Accept the system dialog if it appears"
+                                ConnStage.AUTH -> "Handshaking with firmware…"
+                                ConnStage.ERROR -> ui.errorMessage ?: "Check the Tripper connection"
+                                ConnStage.STREAMING -> ""
+                            },
+                            color = if (!wifiEnabled || ui.stage == ConnStage.ERROR) Warn else TextMid,
+                            fontSize = 12.sp, modifier = Modifier.padding(top = 3.dp),
+                        )
+                    }
+                    if (ui.stage == ConnStage.OFFLINE || ui.stage == ConnStage.ERROR) {
+                        OpenDashBtn(
+                            if (!wifiEnabled) "Turn on Wi-Fi" else "Connect",
+                            onClick = { connectOrOpenWifi() },
+                            icon = OpenDashIcons.Wifi, variant = BtnVariant.Primary, size = BtnSize.Sm,
+                        )
+                    } else {
+                        OpenDashBtn("Cancel", onClick = { vm.disconnect() }, variant = BtnVariant.Ghost, size = BtnSize.Sm)
+                    }
+                }
+            }
+        }
+
+        Box(
+            modifier = Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(20.dp))
+                .border(1.dp, Line, RoundedCornerShape(20.dp)),
+        ) {
+            OpenDashMap(
+                riderLat = ui.riderLat, riderLng = ui.riderLng,
+                dest = ui.destLatLng, routePoints = ui.routePoints,
+                hasLocationPermission = hasEssentialPermissions(),
+                navMode = ui.headingUp,
+                modifier = Modifier.fillMaxSize(),
+            )
+
+            Box(Modifier.align(Alignment.TopStart).padding(10.dp)) {
+                androidx.compose.material3.OutlinedButton(
+                    onClick = { optionsExpanded = true },
+                    shape = RoundedCornerShape(13.dp),
+                    colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(
+                        containerColor = Color(0xE90A1422), contentColor = Color.White
+                    ),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x887F91A8)),
+                    contentPadding = PaddingValues(horizontal = 13.dp, vertical = 8.dp),
+                ) {
+                    Icon(OpenDashIcons.Navi, null, modifier = Modifier.size(17.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Map options", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Spacer(Modifier.width(6.dp))
+                    Text("⌄", fontSize = 16.sp)
+                }
+                androidx.compose.material3.DropdownMenu(expanded = optionsExpanded, onDismissRequest = { optionsExpanded = false }) {
+                    androidx.compose.material3.DropdownMenuItem(
+                        text = { Text(if (ui.headingUp) "Heading-up map  ✓" else "Heading-up map") },
+                        onClick = { vm.toggleHeadingUp(); optionsExpanded = false },
+                        leadingIcon = { Icon(OpenDashIcons.Navi, null) },
+                    )
+                    androidx.compose.material3.DropdownMenuItem(
+                        text = { Text(if (adjustMode) "Map adjust mode  ✓" else "Map adjust mode") },
+                        onClick = { adjustMode = !adjustMode; optionsExpanded = false },
+                        leadingIcon = { Icon(OpenDashIcons.Cross, null) },
+                    )
+                }
+            }
+
+            Box(
+                Modifier.align(Alignment.BottomStart).padding(start = 10.dp, bottom = 82.dp)
+                    .size(94.dp).clip(CircleShape).background(Color(0xE90A1422))
+                    .border(1.dp, Color(0x997F91A8), CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Joystick(size = 84.dp, onMove = { v -> panVelocity = if (adjustMode) v else Offset.Zero })
+            }
+
+            Column(
+                Modifier.align(Alignment.BottomEnd).padding(end = 10.dp, bottom = 82.dp)
+                    .clip(RoundedCornerShape(14.dp)).background(Color(0xE90A1422))
+                    .border(1.dp, Color(0x997F91A8), RoundedCornerShape(14.dp)),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                OpenDashIconBtn(OpenDashIcons.Plus, onClick = { vm.zoomIn() }, size = 42.dp)
+                Box(Modifier.width(34.dp).height(1.dp).background(Color(0x557F91A8)))
+                OpenDashIconBtn(OpenDashIcons.Minus, onClick = { vm.zoomOut() }, size = 42.dp)
+            }
+
+            Row(
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(9.dp)
+                    .clip(RoundedCornerShape(15.dp)).background(Color(0xF008111E))
+                    .border(1.dp, Color(0x997F91A8), RoundedCornerShape(15.dp))
+                    .padding(horizontal = 15.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("ETA", color = Color(0xFFB8C5D5), fontSize = 11.sp)
+                    Text(ui.etaMinutes?.let { "\${it} min" } ?: "—", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                }
+                Box(Modifier.width(1.dp).height(35.dp).background(Color(0x667F91A8)))
+                Column(Modifier.weight(1f).padding(start = 15.dp)) {
+                    Text("Remaining", color = Color(0xFFB8C5D5), fontSize = 11.sp)
+                    Text(ui.remainingKm?.let { "%.1f km".format(it) } ?: "—", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+
+        Column {
+            androidx.compose.material3.OutlinedTextField(
+                value = placeQuery, onValueChange = { placeQuery = it },
+                modifier = Modifier.fillMaxWidth(), singleLine = true,
+                placeholder = { Text("Search destination…", color = TextLo) },
+                leadingIcon = { Icon(OpenDashIcons.Navi, null, tint = Color(0xFF62C5FF)) },
+                trailingIcon = {
+                    androidx.compose.material3.IconButton(onClick = {
+                        val chosen = routeState.searchResults.firstOrNull()
+                        if (chosen != null) {
+                            routeViewModel.selectSearchResult(chosen)
+                            vm.setDestination(chosen.name, chosen.lat, chosen.lng)
+                            placeQuery = ""; searchFocused = false
+                        } else if (placeQuery.isNotBlank()) routeViewModel.searchPlaces(placeQuery)
+                    }) { Icon(OpenDashIcons.Check, "Go", tint = Color(0xFF62C5FF)) }
+                },
+                shape = RoundedCornerShape(18.dp),
+                colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = Color(0xFF62C5FF), unfocusedBorderColor = Line,
+                    focusedTextColor = TextHi, unfocusedTextColor = TextHi, cursorColor = Color(0xFF62C5FF),
+                ),
+            )
+            if (searchFocused && routeState.searchResults.isNotEmpty()) {
+                Column(
+                    Modifier.fillMaxWidth().heightIn(max = 142.dp).clip(RoundedCornerShape(14.dp))
+                        .background(Surf1).border(1.dp, Line, RoundedCornerShape(14.dp)),
+                ) {
+                    routeState.searchResults.take(5).forEach { place ->
+                        androidx.compose.material3.TextButton(
+                            onClick = {
+                                routeViewModel.selectSearchResult(place)
+                                vm.setDestination(place.name, place.lat, place.lng)
+                                placeQuery = ""; searchFocused = false
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(Modifier.fillMaxWidth()) {
+                                Text(place.name.substringBefore(", "), color = TextHi, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                Text(place.name.substringAfter(", ", ""), color = TextLo, fontSize = 10.sp, maxLines = 1)
+                            }
+                        }
+                    }
+                }
+            } else if (searchFocused && routeState.searchingPlaces) {
+                Text("Searching places…", color = TextLo, fontSize = 11.sp, modifier = Modifier.padding(start = 10.dp, top = 3.dp))
+            }
+        }
+    }
+}
+'''
+dash_src = dash_src[:start] + new_screen
+for imp in [
+    "import androidx.compose.runtime.DisposableEffect",
+    "import androidx.lifecycle.compose.LocalLifecycleOwner",
+]:
+    if imp not in dash_src:
+        dash_src = dash_src.replace("import androidx.compose.runtime.*", "import androidx.compose.runtime.*\n" + imp)
+dash_file.write_text(dash_src)
+
+route_screen = base/"ui/screens/RouteScreen.kt"
+route_src = route_screen.read_text()
+route_src = route_src.replace("androidx.compose.material.icons.Icons.Default.Search", "OpenDashIcons.Navi")
+route_src = route_src.replace("androidx.compose.material.icons.Icons.Default.LocationOn", "OpenDashIcons.LocationPin")
+route_screen.write_text(route_src)
