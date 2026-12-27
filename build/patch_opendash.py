@@ -2468,7 +2468,7 @@ if "zoomDelta: Int = 0" not in map_src:
         "    AndroidView(factory = { mapView }, modifier = modifier)",
         """    // Apply explicit zoom-button presses to the visible MapLibre camera.
     // Kept separate from GPS follow updates so the phone-map controls respond instantly.
-    var appliedZoomDelta by remember { mutableIntStateOf(0) }
+    var appliedZoomDelta by remember { mutableStateOf(0) }
     LaunchedEffect(map, styleReady, zoomDelta) {
         val m = map ?: return@LaunchedEffect
         if (!styleReady) return@LaunchedEffect
@@ -2491,7 +2491,7 @@ dash_src = dash_file.read_text()
 if "var mapZoomDelta by remember" not in dash_src:
     dash_src = dash_src.replace(
         "    var placeQuery by rememberSaveable { mutableStateOf(\"\") }",
-        "    var mapZoomDelta by remember { mutableIntStateOf(0) }\n    var placeQuery by rememberSaveable { mutableStateOf(\"\") }"
+        "    var mapZoomDelta by remember { mutableStateOf(0) }\n    var placeQuery by rememberSaveable { mutableStateOf(\"\") }"
     )
     if "var mapZoomDelta by remember" not in dash_src:
         raise SystemExit("DashScreen map zoom state insertion point not found")
