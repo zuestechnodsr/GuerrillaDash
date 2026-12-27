@@ -439,7 +439,7 @@ settings_src = settings_file.read_text()
 old_license = '''        MorePage.LICENSE -> listOf(
             "OpenDash" to "Distributed under the license included with the source repository.",
             "Open-source components" to "OpenDash uses Kotlin, Jetpack Compose, MapLibre, OpenFreeMap, OSRM, AndroidX, and other libraries under their respective licenses.",
-            "Source" to "github.com/zuestechnodsr/GuerrillaDash",
+            "Source" to "github.com/jayvadolkar/open-dash-re",
         )'''
 new_license = '''        MorePage.LICENSE -> listOf(
             "Daikichi" to "An independently developed UI and feature-customisation by zuestechnodsr, built on OpenDash. Most underlying functionality, including the Tripper connection/tunnel and navigation engine, is ported or adapted from OpenDash and earlier versions.",
