@@ -2781,3 +2781,229 @@ if wallpaper_section_count != 1:
 if sync_section_count != 1:
     raise SystemExit(f"Expected one Sync section in More settings, found {sync_section_count}")
 settings_file.write_text(settings_src)
+
+
+# ── Tripper launcher: lock screen, four horizontal app choices, confirmations ──
+vm_file = base/"viewmodel/DashViewModel.kt"
+vm_src = vm_file.read_text()
+if "val tripperMode: String = \"LOCK\"" not in vm_src:
+    vm_src = vm_src.replace("    val showMusicScreen: Boolean = false,",
+        "    val showMusicScreen: Boolean = false,\n    val tripperMode: String = \"LOCK\",\n    val launcherSelection: Int = 0,\n    val tripperConfirmation: String? = null,\n    val confirmationYes: Boolean = false,", 1)
+if "@Volatile private var tripperMode = \"LOCK\"" not in vm_src:
+    vm_src = vm_src.replace("    @Volatile private var showMusicScreen = false",
+        """    @Volatile private var showMusicScreen = false
+    @Volatile private var tripperMode = "LOCK"
+    @Volatile private var launcherSelection = 0
+    @Volatile private var tripperConfirmation: String? = null
+    @Volatile private var confirmationYes = false""", 1)
+
+# Up has firmware-dependent raw codes, so let the rider learn it like the other keys.
+vm_src = vm_src.replace('listOf("centre", "down", "left", "right").mapNotNull',
+                        'listOf("centre", "down", "left", "right", "up").mapNotNull')
+vm_src = vm_src.replace('action !in setOf("centre", "down", "left", "right")',
+                        'action !in setOf("centre", "down", "left", "right", "up")')
+settings_file = base/"ui/screens/SettingsScreen.kt"
+settings_src = settings_file.read_text()
+settings_src = settings_src.replace('listOf("centre", "down", "left", "right").forEachIndexed',
+                                    'listOf("centre", "down", "left", "right", "up").forEachIndexed')
+settings_src = settings_src.replace(
+    '"Up remains reserved for the fixed exit-cast action. Learn mode records the raw Tripper event; it does not assign an action until the mapping is verified."',
+    '"Learn Up once to enable launcher confirmations and safe navigation exit."')
+settings_file.write_text(settings_src)
+
+# Four-mode joystick state machine; retain map zoom, media transport and call actions.
+start = vm_src.find("        session.onButton = { btn ->")
+end_marker = "\n        }\n    }\n\n    private fun refreshStage()"
+end = vm_src.find(end_marker, start)
+if start < 0 or end < 0: raise SystemExit("Tripper joystick callback not found")
+callback = """        session.onButton = { btn ->
+            val code = btn.toInt() and 0xFF
+            val learnTarget = _ui.value.joystickLearnTarget
+            if (learnTarget != null) {
+                joystickPrefs.edit().putInt(learnTarget, code).apply()
+                val learned = _ui.value.joystickLearnedCodes + (learnTarget to code)
+                _ui.value = _ui.value.copy(joystickLearnTarget = null, joystickLearnedCodes = learned, lastButton = "Learned " + learnTarget)
+            } else {
+                val leftCode = joystickPrefs.getInt("left", BTN_MEDIA_PREVIOUS)
+                val rightCode = joystickPrefs.getInt("right", BTN_MEDIA_NEXT)
+                val downCode = joystickPrefs.getInt("down", -1)
+                val centreCode = joystickPrefs.getInt("centre", -1)
+                val upCode = joystickPrefs.getInt("up", -1)
+                val call = CallInfoProvider.incomingCall.value
+                var label = "Joystick input"
+                when {
+                    tripperConfirmation != null && (code == leftCode || code == rightCode) -> {
+                        confirmationYes = code == rightCode
+                        label = if (confirmationYes) "Yes selected" else "No selected"
+                    }
+                    tripperConfirmation != null && centreCode >= 0 && code == centreCode -> {
+                        val action = tripperConfirmation
+                        tripperConfirmation = null
+                        if (confirmationYes) {
+                            if (action == "EXIT") { exitNavigation(); tripperMode = "LOCK"; showMusicScreen = false }
+                            else { tripperMode = "LAUNCHER"; showMusicScreen = false }
+                        }
+                        label = if (confirmationYes) "Confirmed" else "Cancelled"
+                    }
+                    upCode >= 0 && code == upCode && tripperMode == "LAUNCHER" -> {
+                        tripperConfirmation = "EXIT"; confirmationYes = false; label = "Exit navigation?"
+                    }
+                    upCode >= 0 && code == upCode && tripperMode in setOf("MAP", "MUSIC", "CALLS") -> {
+                        tripperConfirmation = "LAUNCHER"; confirmationYes = false; label = "Return to launcher?"
+                    }
+                    tripperMode == "LOCK" && centreCode >= 0 && code == centreCode -> {
+                        tripperMode = "LAUNCHER"; label = "Unlocked"
+                    }
+                    tripperMode == "LAUNCHER" && code == leftCode -> {
+                        launcherSelection = (launcherSelection + 3) % 4; label = "Previous app"
+                    }
+                    tripperMode == "LAUNCHER" && code == rightCode -> {
+                        launcherSelection = (launcherSelection + 1) % 4; label = "Next app"
+                    }
+                    tripperMode == "LAUNCHER" && centreCode >= 0 && code == centreCode -> {
+                        tripperMode = when (launcherSelection) { 0 -> "MAP"; 1 -> "MUSIC"; 2 -> "CALLS"; else -> "LOCK" }
+                        showMusicScreen = tripperMode == "MUSIC"; label = "Open app"
+                    }
+                    tripperMode in setOf("MAP", "MUSIC", "CALLS") && downCode >= 0 && code == downCode -> {
+                        tripperMode = when (tripperMode) { "MAP" -> "MUSIC"; "MUSIC" -> "CALLS"; else -> "MAP" }
+                        showMusicScreen = tripperMode == "MUSIC"; label = "Switch app"
+                    }
+                    call?.incoming == true && code == BTN_CALL_ANSWER -> { answerCall(call); label = "Call answered" }
+                    call != null && code == BTN_CALL_REJECT -> { endCall(call); label = "Call ended" }
+                    tripperMode == "MUSIC" && centreCode >= 0 && code == centreCode -> { mediaInfo.togglePlayback(); label = "Play / pause" }
+                    tripperMode == "MUSIC" && code == leftCode -> { mediaInfo.skipPrevious(); label = "Previous track" }
+                    tripperMode == "MUSIC" && code == rightCode -> { mediaInfo.skipNext(); label = "Next track" }
+                    tripperMode == "MAP" && code == leftCode -> { zoomIn(); label = "Zoom in" }
+                    tripperMode == "MAP" && code == rightCode -> { zoomOut(); label = "Zoom out" }
+                }
+                lastSignature = ""
+                _ui.value = _ui.value.copy(lastButton = label, showMusicScreen = showMusicScreen,
+                    tripperMode = tripperMode, launcherSelection = launcherSelection,
+                    tripperConfirmation = tripperConfirmation, confirmationYes = confirmationYes)
+            }
+        }"""
+vm_src = vm_src[:start] + callback + vm_src[end + len("\n        }"):]
+
+# Render lock screen, launcher and Calls as dedicated full-frame Tripper screens.
+anchor = """        if (showMusicScreen || (route == null && destLat == null && destLng == null)) {
+            val canvas = Canvas(bmp)"""
+replacement = """        if (tripperMode == "LOCK" || tripperMode == "LAUNCHER" || tripperMode == "CALLS") {
+            val canvas = Canvas(bmp)
+            when (tripperMode) {
+                "LOCK" -> {
+                    idleRenderer.draw(canvas, _ui.value.wallpaperPath, _ui.value.wallpaperKind,
+                        _ui.value.wallpaperCropX, _ui.value.wallpaperCropY, _ui.value.wallpaperFit)
+                    drawDaikichiIdleLockscreen(canvas, loc?.latitude, loc?.longitude)
+                }
+                "LAUNCHER" -> drawDaikichiLauncher(canvas, launcherSelection, mediaInfo.nowPlaying.value?.art)
+                "CALLS" -> drawDaikichiCallsScreen(canvas, CallInfoProvider.incomingCall.value?.caller)
+            }
+            tripperConfirmation?.let { drawDaikichiConfirmation(canvas, it, confirmationYes) }
+            drawCallOverlay(canvas, bmp.width, bmp.height)
+            return
+        }
+        if (showMusicScreen || tripperMode == "MUSIC" || (route == null && destLat == null && destLng == null && tripperMode != "MAP")) {
+            val canvas = Canvas(bmp)"""
+if anchor not in vm_src: raise SystemExit("Tripper media frame branch not found")
+vm_src = vm_src.replace(anchor, replacement, 1)
+sig_anchor = "            append(wallpaperFrameRevision)"
+if 'append("tripperMode")' not in vm_src:
+    vm_src = vm_src.replace(sig_anchor, sig_anchor + """
+            append(tripperMode); append(launcherSelection)
+            append(tripperConfirmation); append(confirmationYes)""", 1)
+
+draw_anchor = "    private val callOverlayBackground by lazy {"
+draw_code = """    private val launcherTextPaint by lazy {
+        android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.WHITE; textAlign = android.graphics.Paint.Align.CENTER
+            typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
+        }
+    }
+    private val launcherMutedPaint by lazy {
+        android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xFFB9C6D5.toInt(); textAlign = android.graphics.Paint.Align.CENTER
+            typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.NORMAL)
+        }
+    }
+    private fun drawDaikichiLauncher(canvas: Canvas, selected: Int, albumArt: Bitmap?) {
+        val w = canvas.width.toFloat(); val h = canvas.height.toFloat()
+        canvas.drawColor(0xFF080D16.toInt())
+        val panel = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF172333.toInt() }
+        canvas.drawText("DAIKICHI", 18f, 19f, launcherMutedPaint.apply { textAlign = android.graphics.Paint.Align.LEFT; textSize = 10f })
+        val art = android.graphics.RectF(w/2f-76f, 30f, w/2f+76f, 182f)
+        canvas.drawRoundRect(art, 13f, 13f, panel)
+        if (selected == 1 && albumArt != null && !albumArt.isRecycled && albumArt.width > 0 && albumArt.height > 0) {
+            val save = canvas.save()
+            canvas.clipPath(android.graphics.Path().apply { addRoundRect(art, 13f, 13f, android.graphics.Path.Direction.CW) })
+            val scale = minOf(art.width()/albumArt.width, art.height()/albumArt.height)
+            val dw = albumArt.width*scale; val dh = albumArt.height*scale
+            canvas.drawBitmap(albumArt, null, android.graphics.RectF(art.centerX()-dw/2, art.centerY()-dh/2,
+                art.centerX()+dw/2, art.centerY()+dh/2),
+                android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG or android.graphics.Paint.FILTER_BITMAP_FLAG))
+            canvas.restoreToCount(save)
+        } else {
+            launcherTextPaint.textSize = 68f
+            canvas.drawText(when(selected) { 0 -> "⌖"; 1 -> "♫"; 2 -> "☎"; else -> "◉" }, art.centerX(), art.centerY()+23f, launcherTextPaint)
+            if (selected == 0) {
+                val road = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                    color = 0xFF62C5FF.toInt(); strokeWidth = 5f; style = android.graphics.Paint.Style.STROKE
+                }
+                val path = android.graphics.Path().apply { moveTo(art.left+15, art.bottom-18); cubicTo(art.left+45, art.top+35, art.right-45, art.bottom-40, art.right-15, art.top+18) }
+                canvas.drawPath(path, road)
+            }
+        }
+        val labels = listOf("MAPS", "MUSIC", "CALLS", "LOCK")
+        launcherTextPaint.textSize = 13f
+        canvas.drawText(labels[selected], w/2f, 202f, launcherTextPaint)
+        launcherMutedPaint.textSize = 10f
+        canvas.drawText(listOf("Navigation", "Now playing", "Phone", "Lock screen")[selected], w/2f, 217f, launcherMutedPaint)
+        val gap = 7f; val left = 10f; val tileW = (w-20f-gap*3)/4f
+        for (i in 0..3) {
+            val x = left + i*(tileW+gap)
+            val r = android.graphics.RectF(x, 238f, x+tileW, h-7f)
+            val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                color = if (i == selected) 0xFF62C5FF.toInt() else 0xFF1B2939.toInt()
+            }
+            canvas.drawRoundRect(r, 7f, 7f, p)
+            launcherTextPaint.textSize = 9f
+            launcherTextPaint.color = if (i == selected) 0xFF07111D.toInt() else android.graphics.Color.WHITE
+            canvas.drawText(labels[i], r.centerX(), r.centerY()+3f, launcherTextPaint)
+        }
+        launcherTextPaint.color = android.graphics.Color.WHITE
+    }
+    private fun drawDaikichiCallsScreen(canvas: Canvas, caller: String?) {
+        val w = canvas.width.toFloat(); val h = canvas.height.toFloat()
+        canvas.drawColor(0xFF080D16.toInt())
+        val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF172333.toInt() }
+        canvas.drawRoundRect(16f, 18f, w-16f, h-18f, 16f, 16f, p)
+        launcherTextPaint.textSize = 42f; canvas.drawText("☎", w/2f, 112f, launcherTextPaint)
+        launcherTextPaint.textSize = 18f; canvas.drawText(caller?.take(26) ?: "Calls", w/2f, 153f, launcherTextPaint)
+        launcherMutedPaint.textSize = 11f
+        canvas.drawText(if (caller == null) "No active call" else "Incoming call", w/2f, 177f, launcherMutedPaint)
+        canvas.drawText("UP · Back to launcher", w/2f, h-30f, launcherMutedPaint)
+    }
+    private fun drawDaikichiConfirmation(canvas: Canvas, action: String, yes: Boolean) {
+        val w = canvas.width.toFloat(); val h = canvas.height.toFloat()
+        canvas.drawRect(0f, 0f, w, h, android.graphics.Paint().apply { color = 0xCC050A12.toInt() })
+        val r = android.graphics.RectF(70f, 75f, w-70f, h-68f)
+        canvas.drawRoundRect(r, 14f, 14f, android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF1B2939.toInt() })
+        launcherTextPaint.textSize = 14f
+        canvas.drawText(if (action == "EXIT") "Exit navigation?" else "Return to launcher?", w/2f, 116f, launcherTextPaint)
+        val no = android.graphics.RectF(w/2f-75f, 145f, w/2f-5f, 181f)
+        val y = android.graphics.RectF(w/2f+5f, 145f, w/2f+75f, 181f)
+        val hi = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF62C5FF.toInt() }
+        val lo = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF344357.toInt() }
+        canvas.drawRoundRect(no, 7f, 7f, if (!yes) hi else lo)
+        canvas.drawRoundRect(y, 7f, 7f, if (yes) hi else lo)
+        launcherTextPaint.textSize = 11f
+        launcherTextPaint.color = if (!yes) 0xFF07111D.toInt() else android.graphics.Color.WHITE
+        canvas.drawText("NO", no.centerX(), 168f, launcherTextPaint)
+        launcherTextPaint.color = if (yes) 0xFF07111D.toInt() else android.graphics.Color.WHITE
+        canvas.drawText("YES", y.centerX(), 168f, launcherTextPaint)
+        launcherTextPaint.color = android.graphics.Color.WHITE
+    }
+
+"""
+if draw_anchor not in vm_src: raise SystemExit("Launcher drawing insertion point not found")
+vm_src = vm_src.replace(draw_anchor, draw_code + draw_anchor, 1)
+vm_file.write_text(vm_src)
