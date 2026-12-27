@@ -2452,3 +2452,73 @@ route_src = route_screen.read_text()
 route_src = route_src.replace("androidx.compose.material.icons.Icons.Default.Search", "OpenDashIcons.Navi")
 route_src = route_src.replace("androidx.compose.material.icons.Icons.Default.LocationOn", "OpenDashIcons.LocationPin")
 route_screen.write_text(route_src)
+
+
+# ── Fix phone-map zoom controls and correct the upstream source attribution ──
+map_file = base/"ui/components/OpenDashMap.kt"
+map_src = map_file.read_text()
+if "zoomDelta: Int = 0" not in map_src:
+    map_src = map_src.replace(
+        "    riderBearing: Float = 0f,\n)",
+        "    riderBearing: Float = 0f,\n    zoomDelta: Int = 0,\n)"
+    )
+    if "zoomDelta: Int = 0" not in map_src:
+        raise SystemExit("OpenDashMap zoom parameter insertion point not found")
+    map_src = map_src.replace(
+        "    AndroidView(factory = { mapView }, modifier = modifier)",
+        """    // Apply explicit zoom-button presses to the visible MapLibre camera.
+    // Kept separate from GPS follow updates so the phone-map controls respond instantly.
+    var appliedZoomDelta by remember { mutableIntStateOf(0) }
+    LaunchedEffect(map, styleReady, zoomDelta) {
+        val m = map ?: return@LaunchedEffect
+        if (!styleReady) return@LaunchedEffect
+        val delta = zoomDelta - appliedZoomDelta
+        if (delta != 0) {
+            val targetZoom = (m.cameraPosition.zoom + delta.toDouble()).coerceIn(3.0, 20.0)
+            runCatching { m.animateCamera(CameraUpdateFactory.zoomTo(targetZoom), 250) }
+            appliedZoomDelta = zoomDelta
+        }
+    }
+
+    AndroidView(factory = { mapView }, modifier = modifier)"""
+    )
+map_file.write_text(map_src)
+
+# The dashboard buttons must update both the physical dash renderer and the
+# visible in-app MapLibre map; previously they only changed the off-screen dash zoom.
+dash_file = base/"ui/screens/DashScreen.kt"
+dash_src = dash_file.read_text()
+if "var mapZoomDelta by remember" not in dash_src:
+    dash_src = dash_src.replace(
+        "    var placeQuery by rememberSaveable { mutableStateOf(\"\") }",
+        "    var mapZoomDelta by remember { mutableIntStateOf(0) }\n    var placeQuery by rememberSaveable { mutableStateOf(\"\") }"
+    )
+    if "var mapZoomDelta by remember" not in dash_src:
+        raise SystemExit("DashScreen map zoom state insertion point not found")
+    dash_src = dash_src.replace(
+        "                riderBearing = ui.bearing,\n                modifier = Modifier.fillMaxSize(),",
+        "                riderBearing = ui.bearing,\n                zoomDelta = mapZoomDelta,\n                modifier = Modifier.fillMaxSize(),"
+    )
+    dash_src = dash_src.replace(
+        "OpenDashIconBtn(OpenDashIcons.Plus, onClick = { vm.zoomIn() }, size = 42.dp)",
+        "OpenDashIconBtn(OpenDashIcons.Plus, onClick = { vm.zoomIn(); mapZoomDelta += 1 }, size = 42.dp)"
+    )
+    dash_src = dash_src.replace(
+        "OpenDashIconBtn(OpenDashIcons.Minus, onClick = { vm.zoomOut() }, size = 42.dp)",
+        "OpenDashIconBtn(OpenDashIcons.Minus, onClick = { vm.zoomOut(); mapZoomDelta -= 1 }, size = 42.dp)"
+    )
+dash_file.write_text(dash_src)
+
+# Restore a truthful source link on the License page: the app is built from this
+# public OpenDash navigation-engine repository, not a non-existent Daikichi path.
+settings_file = base/"ui/screens/SettingsScreen.kt"
+settings_src = settings_file.read_text()
+settings_src = settings_src.replace(
+    "github.com/subtlesayak/Daikichi",
+    "github.com/jayvadolkar/open-dash-re"
+)
+settings_src = settings_src.replace(
+    "github.com/subtlesayak/open-dash",
+    "github.com/jayvadolkar/open-dash-re"
+)
+settings_file.write_text(settings_src)
