@@ -445,7 +445,7 @@ license_block = '''        MorePage.LICENSE -> listOf(
             "OpenDash source" to "github.com/jayvadolkar/open-dash-re",
         )'''
 settings_src, license_count = _license_re.subn(
-    r'(?ms)^        MorePage\\.LICENSE -> listOf\\(.*?^        \\)',
+    r'(?ms)^        MorePage\.LICENSE -> listOf\(.*?^        \)',
     lambda _m: license_block,
     settings_src,
     count=1,
@@ -461,7 +461,7 @@ if gradle_file is None:
     raise SystemExit("Could not find app Gradle file to set Daikichi version")
 gradle_src = gradle_file.read_text()
 gradle_src, version_count = _license_re.subn(
-    r'versionName\\s*=\\s*"[^"]+"',
+    r'versionName\s*=\s*"[^"]+"',
     'versionName = "1.0"',
     gradle_src,
     count=1,
