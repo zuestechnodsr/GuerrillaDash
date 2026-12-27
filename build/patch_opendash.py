@@ -2515,10 +2515,10 @@ settings_file = base/"ui/screens/SettingsScreen.kt"
 settings_src = settings_file.read_text()
 settings_src = settings_src.replace(
     "github.com/subtlesayak/Daikichi",
-    "github.com/jayvadolkar/open-dash-re"
+    "github.com/zuestechnodsr/GuerrillaDash"
 )
 settings_src = settings_src.replace(
     "github.com/subtlesayak/open-dash",
-    "github.com/jayvadolkar/open-dash-re"
+    "github.com/zuestechnodsr/GuerrillaDash"
 )
 settings_file.write_text(settings_src)
