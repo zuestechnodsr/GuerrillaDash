@@ -2561,3 +2561,131 @@ settings_src = settings_src.replace(
     "github.com/zuestechnodsr/GuerrillaDash"
 )
 settings_file.write_text(settings_src)
+
+
+# ── Daikichi location-based Day / Night display mode ────────────────────────
+# Rendering-only change: the frozen Tripper wire protocol is untouched.
+dash_vm_file = base/"viewmodel/DashViewModel.kt"
+dash_vm_src = dash_vm_file.read_text()
+if "val displayMode: String = \"Auto\"" not in dash_vm_src:
+    dash_vm_src = dash_vm_src.replace("data class DashUiState(\n", "data class DashUiState(\n    val displayMode: String = \"Auto\",\n    val isNightMode: Boolean = false,\n", 1)
+if "private val displayPrefs =" not in dash_vm_src:
+    dash_vm_src = dash_vm_src.replace(
+        "    private val _ui = MutableStateFlow(DashUiState())\n",
+        "    private val _ui = MutableStateFlow(DashUiState())\n    private val displayPrefs = app.getSharedPreferences(\"daikichi_display\", android.content.Context.MODE_PRIVATE)\n",
+        1,
+    )
+if "fun setDisplayMode(mode: String)" not in dash_vm_src:
+    display_api = r'''    fun setDisplayMode(mode: String) {
+        val selected = mode.takeIf { it in setOf("Auto", "Day", "Night") } ?: "Auto"
+        displayPrefs.edit().putString("mode", selected).apply()
+        _ui.value = _ui.value.copy(displayMode = selected)
+        updateDisplayMode(location.lastKnown())
+    }
+
+    private fun updateDisplayMode(loc: android.location.Location?) {
+        val mode = displayPrefs.getString("mode", "Auto") ?: "Auto"
+        val night = when (mode) {
+            "Day" -> false
+            "Night" -> true
+            else -> if (loc == null) {
+                val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+                hour < 6 || hour >= 18
+            } else solarNight(loc.latitude, loc.longitude, System.currentTimeMillis())
+        }
+        if (_ui.value.displayMode != mode || _ui.value.isNightMode != night)
+            _ui.value = _ui.value.copy(displayMode = mode, isNightMode = night)
+    }
+
+    // NOAA sunrise/sunset approximation, using the phone's latest coordinates.
+    private fun solarNight(latitude: Double, longitude: Double, epochMs: Long): Boolean {
+        fun norm(v: Double, max: Double) = ((v % max) + max) % max
+        fun utcHour(rise: Boolean, day: Int): Double? {
+            val lngHour = longitude / 15.0
+            val t = day + ((if (rise) 6.0 else 18.0) - lngHour) / 24.0
+            val mean = 0.9856 * t - 3.289
+            val trueLong = norm(mean + 1.916 * kotlin.math.sin(Math.toRadians(mean)) +
+                0.020 * kotlin.math.sin(2.0 * Math.toRadians(mean)) + 282.634, 360.0)
+            var ra = norm(Math.toDegrees(kotlin.math.atan(0.91764 * kotlin.math.tan(Math.toRadians(trueLong)))), 360.0)
+            ra += kotlin.math.floor(trueLong / 90.0) * 90.0 - kotlin.math.floor(ra / 90.0) * 90.0
+            ra /= 15.0
+            val sinDec = 0.39782 * kotlin.math.sin(Math.toRadians(trueLong))
+            val cosDec = kotlin.math.cos(kotlin.math.asin(sinDec))
+            val cosH = (kotlin.math.cos(Math.toRadians(90.833)) -
+                sinDec * kotlin.math.sin(Math.toRadians(latitude))) /
+                (cosDec * kotlin.math.cos(Math.toRadians(latitude)))
+            if (cosH > 1.0 || cosH < -1.0) return null
+            val h = (if (rise) 360.0 - Math.toDegrees(kotlin.math.acos(cosH))
+                else Math.toDegrees(kotlin.math.acos(cosH))) / 15.0
+            return norm(h + ra - 0.06571 * t - 6.622 - lngHour, 24.0)
+        }
+        val local = java.util.Calendar.getInstance().apply { timeInMillis = epochMs }
+        val day = local.get(java.util.Calendar.DAY_OF_YEAR)
+        val sunrise = utcHour(true, day)
+        val sunset = utcHour(false, day)
+        if (sunrise == null || sunset == null) return latitude < 0.0
+        val utc = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC")).apply { timeInMillis = epochMs }
+        val now = utc.get(java.util.Calendar.HOUR_OF_DAY) + utc.get(java.util.Calendar.MINUTE) / 60.0 +
+            utc.get(java.util.Calendar.SECOND) / 3600.0
+        return now < sunrise || now >= sunset
+    }
+
+'''
+    anchor = "    fun connect() {\n"
+    if anchor not in dash_vm_src: raise SystemExit("DashViewModel connect() insertion point missing")
+    dash_vm_src = dash_vm_src.replace(anchor, display_api + anchor, 1)
+if "location.location.collect { loc -> updateDisplayMode(loc) }" not in dash_vm_src:
+    anchor = "        publishWallpaper(wallpaperStore.currentInfo())\n"
+    code = """        publishWallpaper(wallpaperStore.currentInfo())
+        _ui.value = _ui.value.copy(displayMode = displayPrefs.getString("mode", "Auto") ?: "Auto")
+        updateDisplayMode(location.lastKnown())
+        viewModelScope.launch { location.location.collect { loc -> updateDisplayMode(loc) } }
+"""
+    if anchor not in dash_vm_src: raise SystemExit("DashViewModel wallpaper init anchor missing")
+    dash_vm_src = dash_vm_src.replace(anchor, code, 1)
+dash_vm_file.write_text(dash_vm_src)
+
+renderer_file = base/"dash/map/MapRenderer.kt"
+renderer_src = renderer_file.read_text()
+if "val nightMode: Boolean = false" not in renderer_src:
+    renderer_src = renderer_src.replace("        val gpsLost: Boolean = false,\n",
+        "        val gpsLost: Boolean = false,\n        val nightMode: Boolean = false,\n", 1)
+if "private val nightTileFilter" not in renderer_src:
+    renderer_src = renderer_src.replace(
+        "    private val tilePaint  = Paint(Paint.FILTER_BITMAP_FLAG).apply {",
+        """    private val nightTileFilter = ColorMatrixColorFilter(ColorMatrix().apply {
+        setSaturation(0.62f)
+        setScale(0.52f, 0.58f, 0.72f, 1f)
+    })
+    private val dayTileFilter = ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(1.08f) })
+    private val tilePaint  = Paint(Paint.FILTER_BITMAP_FLAG).apply {""", 1)
+    renderer_src = renderer_src.replace("        canvas.drawColor(bgColor)\n",
+        "        canvas.drawColor(if (f.nightMode) Color.rgb(13, 19, 29) else bgColor)\n        tilePaint.colorFilter = if (f.nightMode) nightTileFilter else dayTileFilter\n", 1)
+renderer_file.write_text(renderer_src)
+
+if "nightMode = _ui.value.isNightMode" not in dash_vm_src:
+    anchor = "            gpsLost = gpsStatus == GpsStatus.LOST,\n"
+    if anchor not in dash_vm_src: raise SystemExit("DashViewModel frame night-mode insertion point missing")
+    dash_vm_src = dash_vm_src.replace(anchor, anchor + "            nightMode = _ui.value.isNightMode,\n", 1)
+    dash_vm_file.write_text(dash_vm_src)
+
+settings_src = settings_file.read_text()
+if '"Tripper display mode"' not in settings_src:
+    anchor = '        SectionLabel("Media & calls on dash")'
+    ui = """        SectionLabel("Tripper display")
+        SettingsGroup(padding = 10.dp) {
+            Text("Day / night appearance", color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, fontFamily = GeistFamily)
+            Text("Auto follows local sunrise and sunset using phone location. Day and Night are manual overrides.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, modifier = Modifier.padding(top = 3.dp, bottom = 10.dp))
+            OpenDashSegmented(
+                options = listOf("Auto", "Day", "Night"),
+                selected = dashUi.displayMode,
+                onSelect = { dashViewModel.setDisplayMode(it) },
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+
+"""
+    if anchor not in settings_src: raise SystemExit("SettingsScreen Tripper display insertion point missing")
+    settings_src = settings_src.replace(anchor, ui + anchor, 1)
+    settings_file.write_text(settings_src)
