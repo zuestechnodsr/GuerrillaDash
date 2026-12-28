@@ -3160,3 +3160,197 @@ if "private fun daikichiRecentCallHistory()" not in vm_src:
         1
     )
     vm_file.write_text(vm_src)
+
+
+# ── Daikichi Tripper Simulator: on-phone interactive dummy dash ──
+sim_file = base/"ui/screens/TripperSimulatorScreen.kt"
+sim_file.write_text(r"""package com.example.opendash.ui.screens
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlin.math.cos
+import kotlin.math.sin
+
+private data class SimApp(val name: String, val glyph: String, val hint: String)
+private val simApps = listOf(
+    SimApp("Maps", "⌖", "Navigation preview"),
+    SimApp("Music", "♫", "Media player preview"),
+    SimApp("Calls", "☎", "Phone controls preview"),
+    SimApp("Weather", "☂", "Weather preview"),
+    SimApp("Speed", "◉", "Speedometer preview"),
+    SimApp("Bluetooth", "ᛒ", "Device centre preview"),
+    SimApp("Themes", "◐", "Display customisation"),
+    SimApp("Lock", "⌑", "Lock screen preview"),
+)
+
+@Composable
+fun TripperSimulatorScreen() {
+    var selected by remember { mutableIntStateOf(0) }
+    var speed by remember { mutableFloatStateOf(0f) }
+    var demoMode by remember { mutableStateOf("Launcher") }
+    var demoCall by remember { mutableStateOf(false) }
+    var night by remember { mutableStateOf(true) }
+    val bg = if (night) Color(0xFF080D16) else Color(0xFFE8EEF5)
+    val fg = if (night) Color(0xFFF4F7FC) else Color(0xFF101923)
+    val muted = if (night) Color(0xFF9EACC2) else Color(0xFF526274)
+    val accent = Color(0xFF35D9F2)
+    Column(
+        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
+            .verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("TRIPPER SIMULATOR", color = MaterialTheme.colorScheme.primary,
+                    fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.6.sp)
+                Text("Dummy Dash", color = MaterialTheme.colorScheme.onBackground,
+                    fontSize = 27.sp, fontWeight = FontWeight.Black)
+                Text("On-phone preview · no motorcycle required",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+            }
+            TextButton(onClick = { night = !night }) { Text(if (night) "Night" else "Day") }
+        }
+        Card(shape = RoundedCornerShape(28.dp), colors = CardDefaults.cardColors(containerColor = bg)) {
+            Column(Modifier.fillMaxWidth().padding(14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("DAIKICHI", color = accent, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
+                    Text("SIMULATION · NOT CONNECTED", color = muted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                }
+                Spacer(Modifier.height(10.dp))
+                Box(Modifier.fillMaxWidth().aspectRatio(1f), contentAlignment = Alignment.Center) {
+                    Canvas(Modifier.fillMaxSize()) {
+                        val c = Offset(size.width / 2f, size.height / 2f)
+                        val radius = size.minDimension * .46f
+                        drawCircle(Color(0xFF020407), radius = radius + 9.dp.toPx())
+                        drawCircle(Color(0xFF252D39), radius = radius, style = androidx.compose.ui.graphics.drawscope.Stroke(8.dp.toPx()))
+                        drawCircle(Color(0xFF101B2B), radius = radius - 8.dp.toPx())
+                        drawArc(accent, 135f, 270f * (speed / 180f).coerceIn(0f, 1f),
+                            false, topLeft = Offset(c.x-radius*.78f,c.y-radius*.78f),
+                            size = Size(radius*1.56f,radius*1.56f),
+                            style = androidx.compose.ui.graphics.drawscope.Stroke(5.dp.toPx(), cap = StrokeCap.Round))
+                        for (i in 0..8) {
+                            val a = Math.toRadians((135 + i*33.75).toDouble())
+                            val r1 = radius*.82f; val r2 = radius*.88f
+                            drawLine(muted, Offset(c.x+cos(a).toFloat()*r1,c.y+sin(a).toFloat()*r1),
+                                Offset(c.x+cos(a).toFloat()*r2,c.y+sin(a).toFloat()*r2), 2.dp.toPx())
+                        }
+                    }
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(if (demoMode == "Launcher") simApps[selected].glyph else "◉",
+                            color = accent, fontSize = 42.sp, fontWeight = FontWeight.Bold)
+                        Text(if (demoMode == "Launcher") simApps[selected].name.uppercase() else demoMode.uppercase(),
+                            color = fg, fontSize = 17.sp, fontWeight = FontWeight.Black)
+                        Text(simApps[selected].hint, color = muted, fontSize = 10.sp)
+                        Spacer(Modifier.height(5.dp))
+                        Text(speed.toInt().toString(), color = fg, fontSize = 54.sp, fontWeight = FontWeight.Black)
+                        Text("km/h  ·  SIMULATED", color = muted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    }
+                    Text("N", Modifier.align(Alignment.BottomCenter).padding(bottom = 10.dp),
+                        color = Color(0xFF54D98A), fontSize = 16.sp, fontWeight = FontWeight.Black)
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("ODO  0.0 km", color = muted, fontSize = 10.sp)
+                    Text("GPS DEMO", color = muted, fontSize = 10.sp)
+                    Text("FUEL  —", color = muted, fontSize = 10.sp)
+                }
+            }
+        }
+        Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Launcher carousel", Modifier.weight(1f), color = fg, fontWeight = FontWeight.Bold)
+                    Text("4 visible · 8 apps", color = muted, fontSize = 11.sp)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                    repeat(4) { offset ->
+                        val index = (selected + offset).mod(simApps.size)
+                        Column(Modifier.weight(1f).background(if (offset == 0) Color(0xFF173B55) else Color(0xFF182333),
+                            RoundedCornerShape(13.dp)).clickable { selected = index; demoMode = "Launcher" }.padding(vertical = 10.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(simApps[index].glyph, color = if (offset == 0) accent else fg, fontSize = 20.sp)
+                            Text(simApps[index].name, color = if (offset == 0) accent else muted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(onClick = { selected = (selected - 1).mod(simApps.size); demoMode = "Launcher" },
+                        modifier = Modifier.weight(1f)) { Text("‹ Left") }
+                    Button(onClick = { demoMode = simApps[selected].name },
+                        modifier = Modifier.weight(1f)) { Text("Open") }
+                    OutlinedButton(onClick = { selected = (selected + 1).mod(simApps.size); demoMode = "Launcher" },
+                        modifier = Modifier.weight(1f)) { Text("Right ›") }
+                }
+                if (demoMode != "Launcher") {
+                    Text(simApps[selected].name + " · " + simApps[selected].hint,
+                        color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
+                    Text("This is a simulator screen. Live data and bike controls are not connected.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                    TextButton(onClick = { demoMode = "Launcher" }) { Text("Return to launcher") }
+                }
+            }
+        }
+        Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Demo controls", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Simulated speed", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+                    Text(speed.toInt().toString() + " km/h", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                }
+                Slider(value = speed, onValueChange = { speed = it }, valueRange = 0f..180f)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { speed = 0f }, modifier = Modifier.weight(1f)) { Text("Stop") }
+                    OutlinedButton(onClick = { speed = 40f }, modifier = Modifier.weight(1f)) { Text("40") }
+                    OutlinedButton(onClick = { speed = 80f }, modifier = Modifier.weight(1f)) { Text("80") }
+                    OutlinedButton(onClick = { speed = 120f }, modifier = Modifier.weight(1f)) { Text("120") }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Simulate incoming call", Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp)
+                    Switch(checked = demoCall, onCheckedChange = { demoCall = it })
+                }
+                if (demoCall) Text("Incoming call · Demo Rider", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+            }
+        }
+        Text("All values on this page are simulated. This screen cannot control the motorcycle or replace the real instrument cluster.",
+            color = muted, fontSize = 11.sp)
+    }
+}
+""")
+
+nav_file = base/"ui/navigation/AppNavigation.kt"
+nav_src = nav_file.read_text()
+if 'object Simulator : Screen("simulator")' not in nav_src:
+    nav_src = nav_src.replace('    object Settings : Screen("settings")',
+                              '    object Settings : Screen("settings")\n    object Simulator : Screen("simulator")')
+nav_src = nav_src.replace(
+'''    NavTab(Screen.Home, OpenDashIcons.Home, "Home"),
+    NavTab(Screen.Settings, OpenDashIcons.Gear, "More"),''',
+'''    NavTab(Screen.Home, OpenDashIcons.Home, "Home"),
+    NavTab(Screen.Simulator, OpenDashIcons.Dash, "Simulator"),
+    NavTab(Screen.Settings, OpenDashIcons.Gear, "Settings"),''')
+if 'composable(Screen.Simulator.route)' not in nav_src:
+    nav_src = nav_src.replace(
+'''                composable(Screen.Settings.route) {''',
+'''                composable(Screen.Simulator.route) {
+                    TripperSimulatorScreen()
+                }
+
+                composable(Screen.Settings.route) {''',1)
+nav_src = nav_src.replace('    Screen.Settings.route -> 40',
+                          '    Screen.Simulator.route -> 35\n    Screen.Settings.route -> 40')
+nav_file.write_text(nav_src)
