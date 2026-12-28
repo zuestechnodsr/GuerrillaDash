@@ -3354,3 +3354,62 @@ if 'composable(Screen.Simulator.route)' not in nav_src:
 nav_src = nav_src.replace('    Screen.Settings.route -> 40',
                           '    Screen.Simulator.route -> 35\n    Screen.Settings.route -> 40')
 nav_file.write_text(nav_src)
+
+
+# ── Ensure Simulator is actually reachable from the app shell and Home ──
+import re
+nav_file = base/"ui/navigation/AppNavigation.kt"
+nav_src = nav_file.read_text()
+nav_src, n = re.subn(
+    r"private val bottomTabs = listOf\(.*?\n\)",
+    '''private val bottomTabs = listOf(
+    NavTab(Screen.Home, OpenDashIcons.Home, "Home"),
+    NavTab(Screen.Simulator, OpenDashIcons.Dash, "Simulator"),
+    NavTab(Screen.Settings, OpenDashIcons.Gear, "Settings"),
+)''',
+    nav_src, count=1, flags=re.S
+)
+if n != 1:
+    raise SystemExit("Could not install Simulator bottom navigation tab")
+if 'object Simulator : Screen("simulator")' not in nav_src:
+    nav_src = nav_src.replace('    object Settings : Screen("settings")',
+                              '    object Settings : Screen("settings")\n    object Simulator : Screen("simulator")', 1)
+if 'composable(Screen.Simulator.route)' not in nav_src:
+    nav_src = nav_src.replace('                composable(Screen.Settings.route) {',
+        '                composable(Screen.Simulator.route) { TripperSimulatorScreen() }\n\n                composable(Screen.Settings.route) {', 1)
+nav_src = nav_src.replace('    Screen.Settings.route -> 40',
+                          '    Screen.Simulator.route -> 35\n    Screen.Settings.route -> 40')
+nav_file.write_text(nav_src)
+
+# Home gets a second entry point. Insert before its final spacer, without changing the rest.
+home_file = base/"ui/screens/HomeScreen.kt"
+home_src = home_file.read_text()
+if "Open Tripper Simulator" not in home_src:
+    marker = '        Spacer(Modifier.height(10.dp))'
+    if marker not in home_src:
+        raise SystemExit("Home shortcut insertion point not found")
+    home_src = home_src.replace(marker, '''        Card(
+            modifier = Modifier.fillMaxWidth().clickable { onNavigate("simulator") },
+            shape = RoundedCornerShape(22.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)
+        ) {
+            Row(Modifier.padding(18.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("TRIPPER SIMULATOR", color = MaterialTheme.colorScheme.primary,
+                        fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.3.sp)
+                    Text("Open Tripper Simulator", color = MaterialTheme.colorScheme.onSurface,
+                        fontWeight = FontWeight.Bold)
+                    Text("Try the dummy dash without connecting your bike.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                }
+                Text("›", color = MaterialTheme.colorScheme.primary, fontSize = 28.sp)
+            }
+        }
+        Spacer(Modifier.height(10.dp))''', 1)
+    home_file.write_text(home_src)
+
+# Route Home's shortcut to the simulator.
+nav_src = nav_file.read_text()
+nav_src = nav_src.replace('                                "rides" -> navController.navigate(Screen.Rides.route)',
+                            '                                "rides" -> navController.navigate(Screen.Rides.route)\n                                "simulator" -> navController.navigate(Screen.Simulator.route)')
+nav_file.write_text(nav_src)
