@@ -168,22 +168,25 @@ edit(base/"ui/screens/SettingsScreen.kt",
 '''    var streamMode by remember {
         mutableStateOf(ctxModePlaceholder())
     }''',
-'''    var streamMode by remember { mutableStateOf("Balanced") }''')
+'''    var streamMode by remember { mutableStateOf("Normal") }''')
 edit(base/"ui/screens/SettingsScreen.kt",
 '''    val ctx = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current''',
 '''    val ctx = LocalContext.current
     LaunchedEffect(Unit) {
         streamMode = ctx.getSharedPreferences("guerrilla_dash", android.content.Context.MODE_PRIVATE)
-            .getString("stream_mode", "Balanced") ?: "Balanced"
+            .getString("stream_mode", "Normal") ?: "Balanced"
     }
     val lifecycleOwner = LocalLifecycleOwner.current''')
 edit(base/"ui/screens/SettingsScreen.kt",
 '''            SettingRow(OpenDashIcons.Zap, "Stream quality", "Balanced · saves battery",
                 control = { Icon(OpenDashIcons.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp)) }, last = true)''',
 '''            SettingRow(OpenDashIcons.Zap, "Stream mode",
-                if (streamMode == "Performance") "8 FPS moving · faster marker updates · higher battery use"
-                else "4 FPS moving · balanced battery use",
+                when (streamMode) {
+                    "Performance" -> "12 FPS · highest responsiveness · highest battery use"
+                    "Smooth" -> "8 FPS · smoother updates · moderate battery use"
+                    else -> "4 FPS · battery-conscious mode"
+                },
                 control = {
                     Text(
                         streamMode,
@@ -191,7 +194,11 @@ edit(base/"ui/screens/SettingsScreen.kt",
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.clickable {
-                            streamMode = if (streamMode == "Balanced") "Performance" else "Balanced"
+                            streamMode = when (streamMode) {
+                                "Normal" -> "Smooth"
+                                "Smooth" -> "Performance"
+                                else -> "Normal"
+                            }
                             ctx.getSharedPreferences("guerrilla_dash", android.content.Context.MODE_PRIVATE)
                                 .edit().putString("stream_mode", streamMode).apply()
                         }.padding(8.dp)
@@ -206,33 +213,31 @@ edit(base/"dash/map/LocationTracker.kt",
 edit(base/"dash/map/LocationTracker.kt",
 '''                    lm.requestLocationUpdates(provider, 500L, 0f, listener, Looper.getMainLooper())''',
 '''                    val performance = appContext.getSharedPreferences("guerrilla_dash", Context.MODE_PRIVATE)
-                        .getString("stream_mode", "Balanced") == "Performance"
+                        .getString("stream_mode", "Normal") != "Normal"
                     val intervalMs = if (performance) 250L else 500L
                     lm.requestLocationUpdates(provider, intervalMs, 0f, listener, Looper.getMainLooper())''')
 
 # Higher encoder ceiling; runtime pacing still controls the actual rate.
 edit(base/"dash/video/DashEncoder.kt",
 '''        const val FPS     = 4''',
-'''        const val FPS     = 8''')
+'''        const val FPS     = 12''')
 
 # Runtime pacing uses the selected profile. Balanced remains the upstream default.
 edit(base/"viewmodel/DashViewModel.kt",
 '''        private const val FPS_MOVING = 4
         private const val FPS_IDLE = 2''',
-'''        private const val FPS_MOVING_BALANCED = 4
-        private const val FPS_IDLE_BALANCED = 2
-        private const val FPS_MOVING_PERFORMANCE = 8
-        private const val FPS_IDLE_PERFORMANCE = 4''')
+'''        private const val FPS_NORMAL = 4
+        private const val FPS_SMOOTH = 8
+        private const val FPS_PERFORMANCE = 12''')
 edit(base/"viewmodel/DashViewModel.kt",
 '''                delay(1000L / (if (camMoving) FPS_MOVING else FPS_IDLE))''',
-'''                val performance = getApplication<Application>()
+'''                val streamMode = getApplication<Application>()
                     .getSharedPreferences("guerrilla_dash", Application.MODE_PRIVATE)
-                    .getString("stream_mode", "Balanced") == "Performance"
-                val targetFps = when {
-                    performance && camMoving -> FPS_MOVING_PERFORMANCE
-                    performance -> FPS_IDLE_PERFORMANCE
-                    camMoving -> FPS_MOVING_BALANCED
-                    else -> FPS_IDLE_BALANCED
+                    .getString("stream_mode", "Normal") ?: "Normal"
+                val targetFps = when (streamMode) {
+                    "Performance" -> FPS_PERFORMANCE
+                    "Smooth" -> FPS_SMOOTH
+                    else -> FPS_NORMAL
                 }
                 delay(1000L / targetFps)''')
 
