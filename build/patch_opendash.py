@@ -175,7 +175,7 @@ edit(base/"ui/screens/SettingsScreen.kt",
 '''    val ctx = LocalContext.current
     LaunchedEffect(Unit) {
         streamMode = ctx.getSharedPreferences("guerrilla_dash", android.content.Context.MODE_PRIVATE)
-            .getString("stream_mode", "Normal") ?: "Balanced"
+            .getString("stream_mode", "Normal")?.let { if (it == "Balanced") "Normal" else it } ?: "Normal"
     }
     val lifecycleOwner = LocalLifecycleOwner.current''')
 edit(base/"ui/screens/SettingsScreen.kt",
