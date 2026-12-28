@@ -3016,7 +3016,7 @@ dash_file = base/"ui/screens/DashScreen.kt"
 dash_src = dash_file.read_text()
 dash_src = dash_src.replace(
     '        if (!streaming) {\n            ui.pendingPairingSsid?.let { pending ->',
-    '        {\n            ui.pendingPairingSsid?.takeIf { !streaming }?.let { pending ->',
+    '        run {\n            ui.pendingPairingSsid?.takeIf { !streaming }?.let { pending ->',
     1
 )
 dash_src = dash_src.replace(
