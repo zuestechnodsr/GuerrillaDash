@@ -3007,3 +3007,151 @@ draw_code = """    private val launcherTextPaint by lazy {
 if draw_anchor not in vm_src: raise SystemExit("Launcher drawing insertion point not found")
 vm_src = vm_src.replace(draw_anchor, draw_code + draw_anchor, 1)
 vm_file.write_text(vm_src)
+
+
+# ── Follow-up: connection toggle, centred Tripper labels, call-log history ──
+# Keep the connection card in the same location after streaming starts, with a
+# true Disconnect action in place of Connect.
+dash_file = base/"ui/screens/DashScreen.kt"
+dash_src = dash_file.read_text()
+dash_src = dash_src.replace(
+    '        if (!streaming) {\n            ui.pendingPairingSsid?.let { pending ->',
+    '        {\n            ui.pendingPairingSsid?.takeIf { !streaming }?.let { pending ->',
+    1
+)
+dash_src = dash_src.replace(
+    'if (!wifiEnabled) "Wi-Fi is turned off" else when (ui.stage) {\n                                ConnStage.OFFLINE -> "Connect to Tripper Dash"',
+    'if (streaming) "Connected to Tripper Dash" else if (!wifiEnabled) "Wi-Fi is turned off" else when (ui.stage) {\n                                ConnStage.OFFLINE -> "Connect to Tripper Dash"',
+    1
+)
+dash_src = dash_src.replace(
+    'if (!wifiEnabled) "Turn on Wi-Fi to connect to your Tripper." else when (ui.stage) {\n                                ConnStage.OFFLINE -> "Wi-Fi + handshake + stream, one tap"',
+    'if (streaming) "Your Tripper display is connected." else if (!wifiEnabled) "Turn on Wi-Fi to connect to your Tripper." else when (ui.stage) {\n                                ConnStage.OFFLINE -> "Wi-Fi + handshake + stream, one tap"',
+    1
+)
+dash_src = dash_src.replace(
+    '                    if (ui.stage == ConnStage.OFFLINE || ui.stage == ConnStage.ERROR) {\n                        OpenDashBtn(\n                            if (!wifiEnabled) "Turn on Wi-Fi" else "Connect",\n                            onClick = { connectOrOpenWifi() },\n                            icon = OpenDashIcons.Wifi, variant = BtnVariant.Primary, size = BtnSize.Sm,\n                        )\n                    } else {\n                        OpenDashBtn("Cancel", onClick = { vm.disconnect() }, variant = BtnVariant.Ghost, size = BtnSize.Sm)\n                    }',
+    '''                    when {
+                        streaming -> OpenDashBtn("Disconnect", onClick = { vm.disconnect() }, variant = BtnVariant.Ghost, size = BtnSize.Sm)
+                        ui.stage == ConnStage.WIFI || ui.stage == ConnStage.AUTH ->
+                            OpenDashBtn("Cancel", onClick = { vm.disconnect() }, variant = BtnVariant.Ghost, size = BtnSize.Sm)
+                        else -> OpenDashBtn(
+                            if (!wifiEnabled) "Turn on Wi-Fi" else "Connect",
+                            onClick = { connectOrOpenWifi() },
+                            icon = OpenDashIcons.Wifi, variant = BtnVariant.Primary, size = BtnSize.Sm,
+                        )
+                    }''',
+    1
+)
+dash_file.write_text(dash_src)
+
+# Call history is read from Android's existing call log, so older calls are
+# included even if they happened before the Tripper connected. Access is optional
+# and protected by Android's READ_CALL_LOG runtime permission.
+manifest = base/"app/src/main/AndroidManifest.xml"
+manifest_src = manifest.read_text()
+if 'android.permission.READ_CALL_LOG' not in manifest_src:
+    manifest_src = manifest_src.replace(
+        '    <uses-permission android:name="android.permission.ANSWER_PHONE_CALLS" />',
+        '    <uses-permission android:name="android.permission.ANSWER_PHONE_CALLS" />\n    <uses-permission android:name="android.permission.READ_CALL_LOG" />',
+        1
+    )
+manifest.write_text(manifest_src)
+
+dash_src = dash_file.read_text()
+dash_src = dash_src.replace(
+    '            add(Manifest.permission.ACCESS_FINE_LOCATION)\n        }.toTypedArray()\n    }\n    val requestedPermissions = remember {',
+    '            add(Manifest.permission.ACCESS_FINE_LOCATION)\n        }.toTypedArray()\n    }\n    val requestedPermissions = remember {',
+    1
+)
+dash_src = dash_src.replace(
+    '            addAll(essentialPermissions)\n            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU)',
+    '            addAll(essentialPermissions)\n            add(Manifest.permission.READ_CALL_LOG)\n            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU)',
+    1
+)
+dash_file.write_text(dash_src)
+
+vm_file = base/"viewmodel/DashViewModel.kt"
+vm_src = vm_file.read_text()
+if "private fun daikichiRecentCallHistory()" not in vm_src:
+    call_history = r'''
+    @Volatile private var daikichiCallHistoryCache: List<String> = emptyList()
+    @Volatile private var daikichiCallHistoryLoadedAt: Long = 0L
+
+    @android.annotation.SuppressLint("MissingPermission")
+    private fun daikichiRecentCallHistory(): List<String> {
+        val now = System.currentTimeMillis()
+        if (now - daikichiCallHistoryLoadedAt < 60_000L) return daikichiCallHistoryCache
+        if (androidx.core.content.ContextCompat.checkSelfPermission(
+                getApplication<Application>(), android.Manifest.permission.READ_CALL_LOG
+            ) != android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) return listOf("Allow call history access in Daikichi")
+        val rows = mutableListOf<String>()
+        runCatching {
+            val cursor = getApplication<Application>().contentResolver.query(
+                android.provider.CallLog.Calls.CONTENT_URI,
+                arrayOf(android.provider.CallLog.Calls.CACHED_NAME,
+                    android.provider.CallLog.Calls.NUMBER,
+                    android.provider.CallLog.Calls.TYPE,
+                    android.provider.CallLog.Calls.DATE),
+                null, null, android.provider.CallLog.Calls.DATE + " DESC"
+            )
+            cursor?.use {
+                val nameCol = it.getColumnIndex(android.provider.CallLog.Calls.CACHED_NAME)
+                val numberCol = it.getColumnIndex(android.provider.CallLog.Calls.NUMBER)
+                val typeCol = it.getColumnIndex(android.provider.CallLog.Calls.TYPE)
+                val dateCol = it.getColumnIndex(android.provider.CallLog.Calls.DATE)
+                while (it.moveToNext() && rows.size < 4) {
+                    val name = if (nameCol >= 0) it.getString(nameCol) else null
+                    val number = if (numberCol >= 0) it.getString(numberCol) else null
+                    val type = if (typeCol >= 0) it.getInt(typeCol) else 0
+                    val date = if (dateCol >= 0) it.getLong(dateCol) else 0L
+                    val label = name?.takeIf { value -> value.isNotBlank() } ?: number ?: "Unknown"
+                    val kind = when (type) {
+                        android.provider.CallLog.Calls.INCOMING_TYPE -> "Incoming"
+                        android.provider.CallLog.Calls.OUTGOING_TYPE -> "Outgoing"
+                        android.provider.CallLog.Calls.MISSED_TYPE -> "Missed"
+                        android.provider.CallLog.Calls.REJECTED_TYPE -> "Rejected"
+                        android.provider.CallLog.Calls.BLOCKED_TYPE -> "Blocked"
+                        else -> "Call"
+                    }
+                    val whenText = java.text.SimpleDateFormat("dd MMM  HH:mm", java.util.Locale.getDefault())
+                        .format(java.util.Date(date))
+                    rows += "$kind  ·  $label  ·  $whenText"
+                }
+            }
+        }
+        daikichiCallHistoryCache = if (rows.isEmpty()) listOf("No recent calls") else rows
+        daikichiCallHistoryLoadedAt = now
+        return daikichiCallHistoryCache
+    }
+'''
+    # Insert immediately before the Calls renderer added by the launcher patch.
+    marker = "    private fun drawDaikichiCallsScreen(canvas: Canvas, caller: String?) {"
+    if marker not in vm_src: raise SystemExit("Calls screen renderer not found for call-history patch")
+    vm_src = vm_src.replace(marker, call_history + "\n    private fun drawDaikichiCallsScreen(canvas: Canvas, caller: String?) {", 1)
+
+    # Reset paint alignment explicitly: the DAIKICHI header had left-aligned
+    # launcherMutedPaint and that mutable Paint was reused by subtitles/Calls.
+    vm_src = vm_src.replace(
+        '        launcherMutedPaint.textSize = 10f\n        canvas.drawText(listOf("Navigation", "Now playing", "Phone", "Lock screen")[selected],',
+        '        launcherMutedPaint.textAlign = android.graphics.Paint.Align.CENTER\n        launcherMutedPaint.textSize = 10f\n        canvas.drawText(listOf("Navigation", "Now playing", "Phone", "Lock screen")[selected],',
+        1
+    )
+    vm_src = vm_src.replace(
+        '        launcherMutedPaint.textSize = 11f\n        canvas.drawText(if (caller == null) "No active call" else "Incoming call",',
+        '        launcherMutedPaint.textAlign = android.graphics.Paint.Align.CENTER\n        launcherMutedPaint.textSize = 11f\n        canvas.drawText(if (caller == null) "No active call" else "Incoming call",',
+        1
+    )
+    vm_src = vm_src.replace(
+        '        canvas.drawText("UP · Back to launcher", w/2f, h-30f, launcherMutedPaint)',
+        '''        val history = daikichiRecentCallHistory()
+        launcherMutedPaint.textSize = 8.5f
+        history.take(4).forEachIndexed { index, line ->
+            canvas.drawText(line.take(58), w/2f, 205f + index*17f, launcherMutedPaint)
+        }
+        launcherMutedPaint.textSize = 9f
+        canvas.drawText("UP · Back to launcher", w/2f, h-18f, launcherMutedPaint)''',
+        1
+    )
+    vm_file.write_text(vm_src)
