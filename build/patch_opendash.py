@@ -3475,3 +3475,37 @@ sim_home.write_text(sim_home_src)
 sim_file = base/"ui/screens/TripperSimulatorScreen.kt"
 if sim_file.exists():
     sim_file.unlink()
+
+
+# ── Keep the Android media session alive when the Music tab is not visible ──
+# The Music screen starts the observer when opened, but disposing the screen must
+# not stop/unbind it: the Tripper Dash reads the same active media session globally.
+music = base/"ui/screens/MusicScreen.kt"
+music_src = music.read_text()
+music_src = music_src.replace(
+    "onDispose { vm.stopMediaForUi() }",
+    "onDispose { /* Keep media-session observer alive across tab changes. */ }"
+)
+music.write_text(music_src)
+
+# Make start() idempotent because the rider may revisit the Music tab many times.
+provider = base/"media/MediaInfoProvider.kt"
+provider_src = provider.read_text()
+if "private var mediaObserverStarted = false" not in provider_src:
+    provider_src = provider_src.replace(
+        "    private var controller: MediaController? = null",
+        "    private var controller: MediaController? = null\n    @Volatile private var mediaObserverStarted = false"
+    )
+    provider_src = provider_src.replace(
+        "    fun start() {\n        if (!isAccessGranted(context)) {",
+        "    @Synchronized fun start() {\n        if (mediaObserverStarted) return\n        if (!isAccessGranted(context)) {"
+    )
+    provider_src = provider_src.replace(
+        "        runCatching {\n            sessionManager?.addOnActiveSessionsChangedListener(sessionsCallback, listenerComponent)",
+        "        runCatching {\n            sessionManager?.addOnActiveSessionsChangedListener(sessionsCallback, listenerComponent)\n            mediaObserverStarted = true"
+    )
+    provider_src = provider_src.replace(
+        "    fun stop() {\n        runCatching { sessionManager?.removeOnActiveSessionsChangedListener(sessionsCallback) }",
+        "    @Synchronized fun stop() {\n        mediaObserverStarted = false\n        runCatching { sessionManager?.removeOnActiveSessionsChangedListener(sessionsCallback) }"
+    )
+provider.write_text(provider_src)
