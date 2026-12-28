@@ -3413,3 +3413,41 @@ nav_src = nav_file.read_text()
 nav_src = nav_src.replace('                                "rides" -> navController.navigate(Screen.Rides.route)',
                             '                                "rides" -> navController.navigate(Screen.Rides.route)\n                                "simulator" -> navController.navigate(Screen.Simulator.route)')
 nav_file.write_text(nav_src)
+
+
+# ── Restore Wallpaper and Music as permanent bottom tabs; retain Simulator ──
+nav_file = base/"ui/navigation/AppNavigation.kt"
+nav_src = nav_file.read_text()
+import re
+nav_src, count = re.subn(
+    r"private val bottomTabs = listOf\(.*?\n\)",
+    '''private val bottomTabs = listOf(
+    NavTab(Screen.Home, OpenDashIcons.Home, "Home"),
+    NavTab(Screen.Wallpaper, OpenDashIcons.Dash, "Wallpaper"),
+    NavTab(Screen.Music, OpenDashIcons.Dash, "Music"),
+    NavTab(Screen.Simulator, OpenDashIcons.Dash, "Simulator"),
+    NavTab(Screen.Settings, OpenDashIcons.Gear, "Settings"),
+)''',
+    nav_src, count=1, flags=re.S
+)
+if count != 1:
+    raise SystemExit("Could not restore Wallpaper/Music tabs")
+if 'object Wallpaper : Screen("wallpaper")' not in nav_src:
+    nav_src = nav_src.replace('    object Home : Screen("home")',
+        '    object Home : Screen("home")\n    object Wallpaper : Screen("wallpaper")',1)
+if 'object Music : Screen("music")' not in nav_src:
+    nav_src = nav_src.replace('    object Wallpaper : Screen("wallpaper")',
+        '    object Wallpaper : Screen("wallpaper")\n    object Music : Screen("music")',1)
+if 'composable(Screen.Wallpaper.route)' not in nav_src:
+    anchor = '                composable(Screen.Simulator.route)'
+    if anchor not in nav_src: raise SystemExit("Simulator route anchor missing")
+    nav_src = nav_src.replace(anchor,
+        '                composable(Screen.Wallpaper.route) { WallpaperScreen(vm = dashViewModel) }\n\n'+anchor,1)
+if 'composable(Screen.Music.route)' not in nav_src:
+    anchor = '                composable(Screen.Wallpaper.route)'
+    if anchor not in nav_src: raise SystemExit("Wallpaper route anchor missing for Music")
+    nav_src = nav_src.replace(anchor,
+        '                composable(Screen.Music.route) { MusicScreen(vm = dashViewModel) }\n\n'+anchor,1)
+nav_src = nav_src.replace('    Screen.Simulator.route -> 35',
+    '    Screen.Wallpaper.route -> 5\n    Screen.Music.route -> 10\n    Screen.Simulator.route -> 35')
+nav_file.write_text(nav_src)
