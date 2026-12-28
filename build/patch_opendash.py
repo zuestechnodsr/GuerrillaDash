@@ -3048,7 +3048,7 @@ dash_file.write_text(dash_src)
 # Call history is read from Android's existing call log, so older calls are
 # included even if they happened before the Tripper connected. Access is optional
 # and protected by Android's READ_CALL_LOG runtime permission.
-manifest = base/"app/src/main/AndroidManifest.xml"
+manifest = base.parents[5]/"src/main/AndroidManifest.xml"
 manifest_src = manifest.read_text()
 if 'android.permission.READ_CALL_LOG' not in manifest_src:
     manifest_src = manifest_src.replace(
