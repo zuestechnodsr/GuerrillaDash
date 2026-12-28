@@ -3451,3 +3451,27 @@ if 'composable(Screen.Music.route)' not in nav_src:
 nav_src = nav_src.replace('    Screen.Simulator.route -> 35',
     '    Screen.Wallpaper.route -> 5\n    Screen.Music.route -> 10\n    Screen.Simulator.route -> 35')
 nav_file.write_text(nav_src)
+
+
+# ── Remove the Dummy Dash / Simulator feature at the user's request ──
+sim_nav = base/"ui/navigation/AppNavigation.kt"
+sim_nav_src = sim_nav.read_text()
+sim_nav_src = sim_nav_src.replace('    NavTab(Screen.Simulator, OpenDashIcons.Dash, "Simulator"),\n','')
+sim_nav_src = sim_nav_src.replace('    object Simulator : Screen("simulator")\n','')
+sim_nav_src = sim_nav_src.replace('                composable(Screen.Simulator.route) { TripperSimulatorScreen() }\n\n','')
+sim_nav_src = sim_nav_src.replace('    Screen.Simulator.route -> 35\n','')
+sim_nav.write_text(sim_nav_src)
+
+sim_home = base/"ui/screens/HomeScreen.kt"
+sim_home_src = sim_home.read_text()
+sim_start = sim_home_src.find('        Card(\n            modifier = Modifier.fillMaxWidth().clickable { onNavigate("simulator") },')
+if sim_start >= 0:
+    sim_end = sim_home_src.find('        Spacer(Modifier.height(10.dp))', sim_start)
+    if sim_end < 0:
+        raise SystemExit("Could not safely remove Simulator Home card")
+    sim_home_src = sim_home_src[:sim_start] + sim_home_src[sim_end:]
+sim_home.write_text(sim_home_src)
+
+sim_file = base/"ui/screens/TripperSimulatorScreen.kt"
+if sim_file.exists():
+    sim_file.unlink()
