@@ -4240,3 +4240,64 @@ if old_select in enc_src:
     enc_src = enc_src.replace(old_select, new_select, 1)
 
 enc_file.write_text(enc_src)
+
+
+# Harden Google Maps short-link resolution, including maps.app.goo.gl tracking query parameters.
+location_parser = base/"util/LocationParser.kt"
+if location_parser.exists():
+    lp = location_parser.read_text()
+    old_resolve = '''        val (finalUrl, body) = fetchFollowing(url)
+        var coords = extractCoords(finalUrl)
+        val name = extractPlaceName(finalUrl)
+        if (coords == null) coords = scanBody(body)
+        safeLog { "resolve() -> hasCoords=${coords != null} hasName=${!name.isNullOrBlank()} finalHost=${hostOf(finalUrl) ?: "unknown"}" }
+        coords to name'''
+    new_resolve = '''        var (finalUrl, body) = fetchFollowing(url)
+        var coords = extractCoords(finalUrl) ?: scanBody(body)
+        if (coords == null) {
+            val fallback = fetchFollowingAutomatically(url)
+            if (fallback.first.isNotBlank()) finalUrl = fallback.first
+            if (fallback.second.isNotBlank()) body = fallback.second
+            coords = extractCoords(finalUrl) ?: scanBody(body)
+        }
+        val name = extractPlaceName(finalUrl) ?: extractPlaceName(body)
+        safeLog { "Google Maps link resolution completed; coordinates=${coords != null}" }
+        coords to name'''
+    if old_resolve in lp:
+        lp = lp.replace(old_resolve, new_resolve, 1)
+    if "private fun fetchFollowingAutomatically(" not in lp:
+        anchor = "    private fun isAllowedShareUri(value: String): Boolean ="
+        helper = '''    /** Second-pass redirect resolver for Google Maps short URLs. */
+    private fun fetchFollowingAutomatically(start: String): Pair<String, String> {
+        if (!isAllowedNetworkUrl(start)) return "" to ""
+        var connection: HttpURLConnection? = null
+        return try {
+            connection = (URL(start).openConnection() as HttpURLConnection).apply {
+                instanceFollowRedirects = true
+                requestMethod = "GET"
+                setRequestProperty("User-Agent", UA)
+                setRequestProperty("Accept", "text/html,application/xhtml+xml,application/json")
+                setRequestProperty("Accept-Language", "en-US,en;q=0.9")
+                connectTimeout = 12000
+                readTimeout = 12000
+            }
+            val code = connection.responseCode
+            val finalUrl = connection.url.toString()
+            if (!isAllowedNetworkUrl(finalUrl)) return "" to ""
+            val stream = if (code in 200..399) connection.inputStream else connection.errorStream
+            val body = stream?.use { it.readLimitedBytes(MAX_BODY_BYTES).toString(Charsets.UTF_8) } ?: ""
+            finalUrl to body
+        } catch (e: Exception) {
+            safeWarn("automatic redirect resolver failed: " + e.javaClass.simpleName)
+            "" to ""
+        } finally {
+            connection?.disconnect()
+        }
+    }
+
+'''
+        if anchor in lp:
+            lp = lp.replace(anchor, helper + anchor, 1)
+        else:
+            raise SystemExit("LocationParser insertion anchor missing")
+    location_parser.write_text(lp)
