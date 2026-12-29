@@ -4009,7 +4009,7 @@ if "var smartFpsEnabled" not in ss:
     }'''
     if ctx_anchor not in ss: raise SystemExit("Settings context anchor missing for Smart FPS state")
     ss = ss.replace(ctx_anchor, ctx_addition, 1)
-if "Smart FPS" not in ss:
+if 'SettingRow(\\n                OpenDashIcons.Zap,\\n                "Smart FPS"' not in ss:
     anchor = '''    val ctx = LocalContext.current'''
     addition = '''    val ctx = LocalContext.current
     var smartFpsEnabled by remember { mutableStateOf(true) }
