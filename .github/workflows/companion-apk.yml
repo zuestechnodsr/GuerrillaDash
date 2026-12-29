@@ -92,7 +92,9 @@ jobs:
 
       - name: Build debug APK
         working-directory: upstream
-        run: gradle assembleDebug
+        env:
+          MAPTILER_API_KEY: ${{ secrets.MAPTILER_API_KEY }}
+        run: gradle -PMAPTILER_API_KEY="$MAPTILER_API_KEY" assembleDebug
 
       - name: Upload Daikichi APK
         uses: actions/upload-artifact@v4
