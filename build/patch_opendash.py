@@ -3523,3 +3523,12 @@ map_src = map_file.read_text()
 map_src = map_src.replace('private const val STYLE_URL = "https://tiles.openfreemap.org/styles/liberty"', 'private fun mapStyleUrl(): String {\n    val key = com.example.opendash.BuildConfig.MAPTILER_API_KEY\n    return if (key.isNotBlank()) "https://api.maptiler.com/maps/streets-v2/style.json?key=$key" else "https://tiles.openfreemap.org/styles/liberty"\n}')
 map_src = map_src.replace('fromUri(STYLE_URL)', 'fromUri(mapStyleUrl())')
 map_file.write_text(map_src)
+
+# Final simulator purge: remove both historical multiline and compact route insertions.
+import re
+nav_file = base/'ui/navigation/AppNavigation.kt'
+nav_src = nav_file.read_text()
+nav_src = re.sub(r'\n\s*composable\(Screen\.Simulator\.route\)\s*\{.*?\n\s*\}\s*\n', '\n', nav_src, flags=re.S)
+nav_src = re.sub(r'^.*Screen\.Simulator.*(?:\n|$)', '', nav_src, flags=re.M)
+nav_src = nav_src.replace('TripperSimulatorScreen()', '')
+nav_file.write_text(nav_src)
