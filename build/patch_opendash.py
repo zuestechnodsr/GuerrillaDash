@@ -3991,15 +3991,13 @@ if "daikichiSmartFps" not in vm_src:
 sf = base/"ui/screens/SettingsScreen.kt"
 ss = sf.read_text()
 if "Smart FPS" not in ss:
-    anchor = '''    val ctx = LocalContext.current
-    val lifecycleOwner = LocalLifecycleOwner.current'''
+    anchor = '''    val ctx = LocalContext.current'''
     addition = '''    val ctx = LocalContext.current
     var smartFpsEnabled by remember { mutableStateOf(true) }
     LaunchedEffect(Unit) {
         smartFpsEnabled = ctx.getSharedPreferences("guerrilla_dash", android.content.Context.MODE_PRIVATE)
             .getBoolean("smart_fps_enabled", true)
-    }
-    val lifecycleOwner = LocalLifecycleOwner.current'''
+    }'''
     if anchor not in ss: raise SystemExit("Settings context anchor missing for Smart FPS toggle")
     ss = ss.replace(anchor, addition, 1)
 
