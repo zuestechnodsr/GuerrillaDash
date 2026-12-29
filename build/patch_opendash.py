@@ -4057,3 +4057,33 @@ if "smart_fps_enabled" not in vm_src:
     if anchor not in vm_src: raise SystemExit("Smart FPS controller anchor missing for toggle wiring")
     vm_src = vm_src.replace(anchor, replacement, 1)
     vm_file.write_text(vm_src)
+
+
+# ── Final Smart FPS declaration deduplication ──
+import re
+settings_file = base/"ui/screens/SettingsScreen.kt"
+settings_src = settings_file.read_text()
+state_block = re.compile(
+    r'    var smartFpsEnabled by remember \{ mutableStateOf\(true\) \}\n'
+    r'    LaunchedEffect\(Unit\) \{\n'
+    r'        smartFpsEnabled = ctx\.getSharedPreferences\("guerrilla_dash", android\.content\.Context\.MODE_PRIVATE\)\n'
+    r'            \.getBoolean\("smart_fps_enabled", true\)\n'
+    r'    \}\n'
+)
+matches = list(state_block.finditer(settings_src))
+if len(matches) > 1:
+    first = True
+    def keep_first(_):
+        nonlocal_dummy = None
+        global_dummy = None
+        return ""
+    chunks = state_block.split(settings_src)
+    settings_src = chunks[0] + state_block.search(settings_src).group(0) + "".join(chunks[1:])
+    # Remove any remaining exact duplicates.
+    first_block = state_block.search(settings_src).group(0)
+    tail = settings_src.replace(first_block, "", 1)
+    settings_src = settings_src.replace(first_block, "", 1)
+    settings_src = settings_src.replace(first_block, "", 0) if False else settings_src
+    settings_src = state_block.sub("", settings_src)
+    settings_src = settings_src.replace("    val ctx = LocalContext.current\n", "    val ctx = LocalContext.current\n" + first_block, 1)
+settings_file.write_text(settings_src)
