@@ -182,26 +182,29 @@ edit(base/"ui/screens/SettingsScreen.kt",
 '''            SettingRow(OpenDashIcons.Zap, "Stream quality", "Balanced · saves battery",
                 control = { Icon(OpenDashIcons.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp)) }, last = true)''',
 '''            SettingRow(OpenDashIcons.Zap, "Stream mode",
-                when (streamMode) {
+                if (smartFpsEnabled) "Managed automatically by Smart FPS · manual mode locked"
+                else when (streamMode) {
+                    "Experimental 24 FPS" -> "24 FPS · experimental · highest heat and battery use"
                     "Performance" -> "12 FPS · highest responsiveness · highest battery use"
                     "Smooth" -> "8 FPS · smoother updates · moderate battery use"
                     else -> "4 FPS · battery-conscious mode"
                 },
                 control = {
                     Text(
-                        streamMode,
-                        color = Gold,
+                        if (smartFpsEnabled) "AUTO" else streamMode,
+                        color = Gold.copy(alpha = if (smartFpsEnabled) 0.35f else 1f),
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.clickable {
+                        modifier = (if (smartFpsEnabled) Modifier else Modifier.clickable {
                             streamMode = when (streamMode) {
                                 "Normal" -> "Smooth"
                                 "Smooth" -> "Performance"
+                                "Performance" -> "Experimental 24 FPS"
                                 else -> "Normal"
                             }
                             ctx.getSharedPreferences("guerrilla_dash", android.content.Context.MODE_PRIVATE)
                                 .edit().putString("stream_mode", streamMode).apply()
-                        }.padding(8.dp)
+                        }).padding(8.dp)
                     )
                 }, last = true)''')
 
