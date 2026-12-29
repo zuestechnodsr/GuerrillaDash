@@ -3985,3 +3985,58 @@ if "daikichiSmartFps" not in vm_src:
         1
     )
     vm_file.write_text(vm_src)
+
+
+# ── Expose Smart FPS as a persistent user setting ──
+sf = base/"ui/screens/SettingsScreen.kt"
+ss = sf.read_text()
+if "Smart FPS" not in ss:
+    anchor = '''    val ctx = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current'''
+    addition = '''    val ctx = LocalContext.current
+    var smartFpsEnabled by remember { mutableStateOf(true) }
+    LaunchedEffect(Unit) {
+        smartFpsEnabled = ctx.getSharedPreferences("guerrilla_dash", android.content.Context.MODE_PRIVATE)
+            .getBoolean("smart_fps_enabled", true)
+    }
+    val lifecycleOwner = LocalLifecycleOwner.current'''
+    if anchor not in ss: raise SystemExit("Settings context anchor missing for Smart FPS toggle")
+    ss = ss.replace(anchor, addition, 1)
+
+    anchor = '''            SettingRow(OpenDashIcons.Zap, "Stream mode",'''
+    idx = ss.find(anchor)
+    if idx < 0: raise SystemExit("Stream mode row missing; cannot place Smart FPS option")
+    row = '''            SettingRow(
+                OpenDashIcons.Zap,
+                "Smart FPS",
+                "Automatically adjusts 4–24 FPS to balance smoothness, phone load and heat",
+                control = {
+                    SettingsToggle(smartFpsEnabled) {
+                        smartFpsEnabled = it
+                        ctx.getSharedPreferences("guerrilla_dash", android.content.Context.MODE_PRIVATE)
+                            .edit().putBoolean("smart_fps_enabled", it).apply()
+                    }
+                },
+            )
+            SettingsDivider(Modifier.padding(horizontal = 6.dp))
+'''
+    ss = ss[:idx] + row + ss[idx:]
+    sf.write_text(ss)
+
+# The toggle now controls the adaptive controller; OFF selects the normal 4 FPS profile.
+vm_file = base/"viewmodel/DashViewModel.kt"
+vm_src = vm_file.read_text()
+if "smart_fps_enabled" not in vm_src:
+    anchor = '''    private fun updateDaikichiSmartFps(workMs: Long, loopMs: Long) {
+        val now = android.os.SystemClock.elapsedRealtime()'''
+    replacement = '''    private fun updateDaikichiSmartFps(workMs: Long, loopMs: Long) {
+        val prefs = getApplication<Application>().getSharedPreferences("guerrilla_dash", Application.MODE_PRIVATE)
+        if (!prefs.getBoolean("smart_fps_enabled", true)) {
+            daikichiSmartFps = 4
+            daikichiFpsStableWindows = 0
+            return
+        }
+        val now = android.os.SystemClock.elapsedRealtime()'''
+    if anchor not in vm_src: raise SystemExit("Smart FPS controller anchor missing for toggle wiring")
+    vm_src = vm_src.replace(anchor, replacement, 1)
+    vm_file.write_text(vm_src)
