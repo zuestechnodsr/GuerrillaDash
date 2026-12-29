@@ -3901,7 +3901,7 @@ enc_file.write_text(enc_src)
 
 vm_file = base/"viewmodel/DashViewModel.kt"
 vm_src = vm_file.read_text()
-if "daikichiSmartFps" not in vm_src:
+if "private var daikichiSmartFps" not in vm_src:
     vm_src = vm_src.replace(
         "    @Volatile private var camMoving = false",
         """    @Volatile private var camMoving = false
@@ -3998,6 +3998,17 @@ if "daikichiSmartFps" not in vm_src:
 # ── Expose Smart FPS as a persistent user setting ──
 sf = base/"ui/screens/SettingsScreen.kt"
 ss = sf.read_text()
+# Ensure the state declaration exists even if another patch already inserted the row.
+if "var smartFpsEnabled" not in ss:
+    ctx_anchor = '''    val ctx = LocalContext.current'''
+    ctx_addition = '''    val ctx = LocalContext.current
+    var smartFpsEnabled by remember { mutableStateOf(true) }
+    LaunchedEffect(Unit) {
+        smartFpsEnabled = ctx.getSharedPreferences("guerrilla_dash", android.content.Context.MODE_PRIVATE)
+            .getBoolean("smart_fps_enabled", true)
+    }'''
+    if ctx_anchor not in ss: raise SystemExit("Settings context anchor missing for Smart FPS state")
+    ss = ss.replace(ctx_anchor, ctx_addition, 1)
 if "Smart FPS" not in ss:
     anchor = '''    val ctx = LocalContext.current'''
     addition = '''    val ctx = LocalContext.current
