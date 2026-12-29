@@ -3815,3 +3815,71 @@ if 'android.permission.ACCESS_COARSE_LOCATION' not in manifest_src:
         1
     )
 manifest.write_text(manifest_src)
+
+
+# ── Music joystick: short press skips; sustained repeat adjusts phone media volume ──
+vm_file = base/"viewmodel/DashViewModel.kt"
+vm_src = vm_file.read_text()
+if "daikichiMusicHoldCode" not in vm_src:
+    field_anchor = "    private val callController = CallController(app)"
+    fields = field_anchor + """
+    // Tripper sends repeated 09 00 button events while a direction is held.
+    private var daikichiMusicHoldCode: Int? = null
+    private var daikichiMusicHoldStarted = 0L
+    private var daikichiMusicLastEvent = 0L
+    private var daikichiMusicLastVolumeStep = 0L
+    private var daikichiMusicShortPressJob: Job? = null
+"""
+    if field_anchor not in vm_src: raise SystemExit("DashViewModel call controller field anchor missing")
+    vm_src = vm_src.replace(field_anchor, fields, 1)
+
+    helper_anchor = "    private fun refreshStage()"
+    helper = """
+    private fun handleDaikichiMusicDirection(code: Int, isRight: Boolean) {
+        val now = android.os.SystemClock.elapsedRealtime()
+        val previousCode = daikichiMusicHoldCode
+        val isRepeat = previousCode == code && now - daikichiMusicLastEvent < 450L
+        if (!isRepeat) {
+            daikichiMusicShortPressJob?.cancel()
+            daikichiMusicHoldCode = code
+            daikichiMusicHoldStarted = now
+            daikichiMusicLastEvent = now
+            daikichiMusicLastVolumeStep = 0L
+            daikichiMusicShortPressJob = viewModelScope.launch {
+                delay(650L)
+                if (daikichiMusicHoldCode == code &&
+                    android.os.SystemClock.elapsedRealtime() - daikichiMusicLastEvent >= 450L
+                ) {
+                    if (isRight) mediaInfo.skipNext() else mediaInfo.skipPrevious()
+                    _ui.update { it.copy(lastButton = if (isRight) "Next track" else "Previous track") }
+                    daikichiMusicHoldCode = null
+                }
+            }
+            return
+        }
+
+        daikichiMusicLastEvent = now
+        if (now - daikichiMusicHoldStarted >= 650L && now - daikichiMusicLastVolumeStep >= 150L) {
+            daikichiMusicShortPressJob?.cancel()
+            val audio = getApplication<Application>().getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager
+            val current = audio.getStreamVolume(android.media.AudioManager.STREAM_MUSIC)
+            val maximum = audio.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC)
+            val next = (current + if (isRight) 1 else -1).coerceIn(0, maximum)
+            if (next != current) audio.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, next, 0)
+            daikichiMusicLastVolumeStep = now
+            _ui.update { it.copy(lastButton = if (isRight) "Volume up" else "Volume down") }
+        }
+    }
+
+"""
+    if helper_anchor not in vm_src: raise SystemExit("DashViewModel refreshStage anchor missing")
+    vm_src = vm_src.replace(helper_anchor, helper + helper_anchor, 1)
+
+    old_left = 'tripperMode == "MUSIC" && code == leftCode -> { mediaInfo.skipPrevious(); label = "Previous track" }'
+    old_right = 'tripperMode == "MUSIC" && code == rightCode -> { mediaInfo.skipNext(); label = "Next track" }'
+    new_left = 'tripperMode == "MUSIC" && code == leftCode -> { handleDaikichiMusicDirection(code, false); label = "Music left" }'
+    new_right = 'tripperMode == "MUSIC" && code == rightCode -> { handleDaikichiMusicDirection(code, true); label = "Music right" }'
+    if old_left not in vm_src or old_right not in vm_src:
+        raise SystemExit("Music left/right joystick branches not found for volume-hold patch")
+    vm_src = vm_src.replace(old_left, new_left, 1).replace(old_right, new_right, 1)
+    vm_file.write_text(vm_src)
