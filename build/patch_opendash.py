@@ -3556,6 +3556,7 @@ fps_src = fps_vm.read_text()
 if "FPS_EXPERIMENTAL" not in fps_src:
     fps_src = fps_src.replace("private const val FPS_PERFORMANCE = 12", "private const val FPS_PERFORMANCE = 12\\n        private const val FPS_EXPERIMENTAL = 24", 1)
 fps_src = fps_src.replace('"Performance" -> FPS_PERFORMANCE\\n                     "Smooth" -> FPS_SMOOTH', '"Experimental 24 FPS" -> FPS_EXPERIMENTAL\\n                     "Performance" -> FPS_PERFORMANCE\\n                     "Smooth" -> FPS_SMOOTH', 1)
+fps_src = fps_src.replace(r"\\n", "\n")
 fps_vm.write_text(fps_src)
 
 # Expose direct outgoing calls only after the user explicitly grants CALL_PHONE.
