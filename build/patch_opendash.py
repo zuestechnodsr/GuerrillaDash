@@ -3550,12 +3550,13 @@ settings_file.write_text(settings_src)
 edit(base/"dash/video/DashEncoder.kt",
      "        const val FPS     = 12",
      "        const val FPS     = 24")
-edit(base/"viewmodel/DashViewModel.kt",
-     "        private const val FPS_PERFORMANCE = 12",
-     "        private const val FPS_PERFORMANCE = 12\n        private const val FPS_EXPERIMENTAL = 24")
-edit(base/"viewmodel/DashViewModel.kt",
-     '                     "Performance" -> FPS_PERFORMANCE\n                     "Smooth" -> FPS_SMOOTH',
-     '                     "Experimental 24 FPS" -> FPS_EXPERIMENTAL\n                     "Performance" -> FPS_PERFORMANCE\n                     "Smooth" -> FPS_SMOOTH')
+# Add 24 FPS as an opt-in target while tolerating upstream constant layout changes.
+fps_vm = base/"viewmodel/DashViewModel.kt"
+fps_src = fps_vm.read_text()
+if "FPS_EXPERIMENTAL" not in fps_src:
+    fps_src = fps_src.replace("private const val FPS_PERFORMANCE = 12", "private const val FPS_PERFORMANCE = 12\\n        private const val FPS_EXPERIMENTAL = 24", 1)
+fps_src = fps_src.replace('"Performance" -> FPS_PERFORMANCE\\n                     "Smooth" -> FPS_SMOOTH', '"Experimental 24 FPS" -> FPS_EXPERIMENTAL\\n                     "Performance" -> FPS_PERFORMANCE\\n                     "Smooth" -> FPS_SMOOTH', 1)
+fps_vm.write_text(fps_src)
 
 # Expose direct outgoing calls only after the user explicitly grants CALL_PHONE.
 manifest = base.parents[5]/"src/main/AndroidManifest.xml"
@@ -3663,3 +3664,46 @@ vm_src = vm_src.replace(
         canvas.drawText("UP · Back to launcher", w/2f, h-16f, launcherMutedPaint)''', 1
 )
 vm_file.write_text(vm_src)
+
+
+# ── Tripper Dash raster tiles: MapTiler first, OpenStreetMap fallback ──
+tile_file = base/"dash/map/TileProvider.kt"
+tile_src = tile_file.read_text()
+tile_src = tile_src.replace(
+'''        // Actual Google Maps roadmap tiles (the colours/contrast the rider wants —
+        // distinct building fills, clear white roads). This is Google's tile endpoint;
+        // it's used here for a PERSONAL, single-user, non-distributed build. The
+        // compliant alternative for any public release is Google's Map Tiles API
+        // (session token + the existing MAPS_API_KEY). Format args: (z, x, y).
+        private const val URL_TEMPLATE =
+            "https://mt1.google.com/vt/lyrs=m&hl=en&z=%d&x=%d&y=%d"
+        // Browser-like UA so the tile endpoint serves us normally.
+        private const val USER_AGENT =
+            "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36"''',
+'''        // MapTiler raster tiles are rendered to bitmaps for the low-overhead Tripper pipeline.
+        // OpenStreetMap's standard raster endpoint is the no-key fallback.
+        private const val MAPTILER_URL =
+            "https://api.maptiler.com/maps/streets-v2/%d/%d/%d.png?key=%s"
+        private const val OSM_URL =
+            "https://tile.openstreetmap.org/%d/%d/%d.png"
+        private const val USER_AGENT = "Daikichi/1.0 (Android; personal motorcycle navigation)"'''
+)
+tile_src = tile_src.replace('File(context.cacheDir, "tiles_gmaps")', 'File(context.cacheDir, "tiles_maptiler_osm")')
+tile_src = tile_src.replace(
+'''            val url = URL(URL_TEMPLATE.format(z, x, ((y % max) + max) % max))
+            val conn = (net?.openConnection(url) ?: url.openConnection()) as HttpURLConnection''',
+'''            val safeY = ((y % max) + max) % max
+            val key = com.example.opendash.BuildConfig.MAPTILER_API_KEY
+            val tileUrl = if (key.isNotBlank()) {
+                MAPTILER_URL.format(z, x, safeY, java.net.URLEncoder.encode(key, "UTF-8"))
+            } else {
+                OSM_URL.format(z, x, safeY)
+            }
+            val url = URL(tileUrl)
+            val conn = (net?.openConnection(url) ?: url.openConnection()) as HttpURLConnection'''
+)
+if "URL_TEMPLATE" in tile_src or "mt1.google.com/vt" in tile_src:
+    raise SystemExit("Tripper tile source replacement did not fully apply")
+if "MAPTILER_URL" not in tile_src or "tiles_maptiler_osm" not in tile_src:
+    raise SystemExit("MapTiler Tripper tile patch incomplete")
+tile_file.write_text(tile_src)
