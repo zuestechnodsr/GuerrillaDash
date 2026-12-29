@@ -4153,3 +4153,90 @@ if len(matches) > 1:
     settings_src = state_block.sub("", settings_src)
     settings_src = settings_src.replace("    val ctx = LocalContext.current\n", "    val ctx = LocalContext.current\n" + first_block, 1)
 settings_file.write_text(settings_src)
+
+
+# ── Tripper projection startup repair: preserve MediaCodec SPS/PPS + Canvas fallback ──
+# Android AVC encoders commonly expose SPS/PPS in INFO_OUTPUT_FORMAT_CHANGED
+# (csd-0/csd-1), not as standalone CODEC_CONFIG output buffers. Without them the
+# Tripper receives IDR slices it cannot initialise and drops back to its launcher.
+enc_file = base/"dash/video/DashEncoder.kt"
+enc_src = enc_file.read_text()
+old_format = """                idx == MediaCodec.INFO_TRY_AGAIN_LATER -> break
+                idx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> Unit // SPS/PPS come as CODEC_CONFIG buffer
+                idx >= 0 -> {"""
+new_format = """                idx == MediaCodec.INFO_TRY_AGAIN_LATER -> break
+                idx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
+                    // Do not assume SPS/PPS arrive as separate CODEC_CONFIG buffers.
+                    // Android commonly places them in the output format's csd-0/csd-1.
+                    emitCodecSpecificData(codec.outputFormat)
+                }
+                idx >= 0 -> {"""
+if old_format in enc_src:
+    enc_src = enc_src.replace(old_format, new_format, 1)
+
+if "private fun emitCodecSpecificData(format: MediaFormat)" not in enc_src:
+    anchor = "    /** Draw one frame into the encoder via hardware canvas. */"
+    helper = """    private fun emitCodecSpecificData(format: MediaFormat) {
+        val startCode = byteArrayOf(0, 0, 0, 1)
+        for (key in listOf("csd-0", "csd-1")) {
+            val source = runCatching { format.getByteBuffer(key)?.duplicate() }.getOrNull() ?: continue
+            if (!source.hasRemaining()) continue
+            val data = ByteArray(source.remaining()).also { source.get(it) }
+            val hasAnnexB = data.size >= 4 &&
+                ((data[0] == 0.toByte() && data[1] == 0.toByte() && data[2] == 0.toByte() && data[3] == 1.toByte()) ||
+                 (data[0] == 0.toByte() && data[1] == 0.toByte() && data[2] == 1.toByte()))
+            val normalized = if (hasAnnexB) data else startCode + data
+            DebugLog.i(TAG) { "MediaCodec $key received (${data.size}B); forwarding codec config to RTP NAL pipeline" }
+            onEncodedData(normalized, false)
+        }
+    }
+
+"""
+    if anchor not in enc_src: raise SystemExit("DashEncoder renderFrame anchor missing for CSD fix")
+    enc_src = enc_src.replace(anchor, helper + anchor, 1)
+
+# Hardware input-surface canvas is not supported by every vendor codec. The old
+# implementation swallowed that exception and silently sent zero video frames.
+old_render = """        val canvas = try {
+            surface.lockHardwareCanvas()
+        } catch (e: Exception) {
+            return
+        }
+        try {
+            draw(canvas)
+        } finally {
+            surface.unlockCanvasAndPost(canvas)
+        }"""
+new_render = """        val canvas = try {
+            surface.lockHardwareCanvas()
+        } catch (hardwareError: Exception) {
+            DebugLog.w(TAG) { "Hardware canvas unavailable (${hardwareError.message}); retrying with Surface canvas" }
+            try {
+                surface.lockCanvas(null)
+            } catch (softwareError: Exception) {
+                DebugLog.e(TAG, { "Unable to lock encoder input surface" }, softwareError)
+                return
+            }
+        }
+        try {
+            draw(canvas)
+        } finally {
+            surface.unlockCanvasAndPost(canvas)
+        }"""
+if old_render in enc_src:
+    enc_src = enc_src.replace(old_render, new_render, 1)
+
+# Select only an AVC hardware encoder that actually supports the requested format.
+old_select = """                if (info.isHardwareAccelerated && !info.isSoftwareOnly) {
+                    return info.name
+                }"""
+new_select = """                if (info.isHardwareAccelerated && !info.isSoftwareOnly) {
+                    val supported = runCatching {
+                        info.getCapabilitiesForType(MIME).isFormatSupported(format)
+                    }.getOrDefault(false)
+                    if (supported) return info.name
+                }"""
+if old_select in enc_src:
+    enc_src = enc_src.replace(old_select, new_select, 1)
+
+enc_file.write_text(enc_src)
