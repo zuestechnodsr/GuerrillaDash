@@ -3532,3 +3532,134 @@ nav_src = re.sub(r'\n\s*composable\(Screen\.Simulator\.route\)\s*\{.*?\n\s*\}\s*
 nav_src = re.sub(r'^.*Screen\.Simulator.*(?:\n|$)', '', nav_src, flags=re.M)
 nav_src = nav_src.replace('TripperSimulatorScreen()', '')
 nav_file.write_text(nav_src)
+
+
+# ── Experimental 24 FPS mode + outgoing calls from recent-call history ──
+settings_file = base/"ui/screens/SettingsScreen.kt"
+settings_src = settings_file.read_text()
+settings_src = settings_src.replace(
+    '"Performance" -> "12 FPS · highest responsiveness · highest battery use"',
+    '"Experimental 24 FPS" -> "24 FPS · experimental · highest heat and battery use"\n                    "Performance" -> "12 FPS · highest responsiveness · highest battery use"'
+)
+settings_src = settings_src.replace(
+    '                                "Smooth" -> "Performance"\n                                else -> "Normal"',
+    '                                "Smooth" -> "Performance"\n                                "Performance" -> "Experimental 24 FPS"\n                                else -> "Normal"'
+)
+settings_file.write_text(settings_src)
+
+edit(base/"dash/video/DashEncoder.kt",
+     "        const val FPS     = 12",
+     "        const val FPS     = 24")
+edit(base/"viewmodel/DashViewModel.kt",
+     "        private const val FPS_PERFORMANCE = 12",
+     "        private const val FPS_PERFORMANCE = 12\n        private const val FPS_EXPERIMENTAL = 24")
+edit(base/"viewmodel/DashViewModel.kt",
+     '                     "Performance" -> FPS_PERFORMANCE\n                     "Smooth" -> FPS_SMOOTH',
+     '                     "Experimental 24 FPS" -> FPS_EXPERIMENTAL\n                     "Performance" -> FPS_PERFORMANCE\n                     "Smooth" -> FPS_SMOOTH')
+
+# Expose direct outgoing calls only after the user explicitly grants CALL_PHONE.
+manifest = base.parents[5]/"src/main/AndroidManifest.xml"
+manifest_src = manifest.read_text()
+if "android.permission.CALL_PHONE" not in manifest_src:
+    manifest_src = manifest_src.replace(
+        '    <uses-permission android:name="android.permission.READ_CALL_LOG" />',
+        '    <uses-permission android:name="android.permission.READ_CALL_LOG" />\n    <uses-permission android:name="android.permission.CALL_PHONE" />', 1
+    )
+manifest.write_text(manifest_src)
+
+dash_file = base/"ui/screens/DashScreen.kt"
+dash_src = dash_file.read_text()
+dash_src = dash_src.replace(
+    '            add(Manifest.permission.READ_CALL_LOG)\n            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU)',
+    '            add(Manifest.permission.READ_CALL_LOG)\n            add(Manifest.permission.CALL_PHONE)\n            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU)', 1
+)
+dash_file.write_text(dash_src)
+
+vm_file = base/"viewmodel/DashViewModel.kt"
+vm_src = vm_file.read_text()
+# Store dialable numbers alongside the already-rendered call history rows.
+if "daikichiRecentCallNumbers" not in vm_src:
+    vm_src = vm_src.replace(
+        "    @Volatile private var daikichiCallHistoryCache: List<String> = emptyList()",
+        "    @Volatile private var daikichiCallHistoryCache: List<String> = emptyList()\n    @Volatile private var daikichiRecentCallNumbers: List<String> = emptyList()\n    @Volatile private var daikichiSelectedCallIndex: Int = 0", 1
+    )
+    vm_src = vm_src.replace(
+        "        val rows = mutableListOf<String>()\n        runCatching {",
+        "        val rows = mutableListOf<String>()\n        val numbers = mutableListOf<String>()\n        runCatching {", 1
+    )
+    vm_src = vm_src.replace(
+        '                    rows += "$kind  ·  $label  ·  $whenText"',
+        '                    rows += "$kind  ·  $label  ·  $whenText"\n                    numbers += number.orEmpty()', 1
+    )
+    vm_src = vm_src.replace(
+        "        daikichiCallHistoryCache = if (rows.isEmpty()) listOf(\"No recent calls\") else rows",
+        "        daikichiCallHistoryCache = if (rows.isEmpty()) listOf(\"No recent calls\") else rows\n        daikichiRecentCallNumbers = numbers", 1
+    )
+    # Dial the currently highlighted entry; avoid dialing empty/unknown numbers.
+    marker = "    private fun drawDaikichiCallsScreen(canvas: Canvas, caller: String?) {"
+    dial = r'''    private fun dialSelectedRecentCall() {
+        val numbers = daikichiRecentCallNumbers
+        val number = numbers.getOrNull(daikichiSelectedCallIndex)?.takeIf { it.isNotBlank() } ?: return
+        val app = getApplication<Application>()
+        if (androidx.core.content.ContextCompat.checkSelfPermission(
+                app, android.Manifest.permission.CALL_PHONE
+            ) != android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            _ui.value = _ui.value.copy(lastButton = "Allow Phone permission on the phone first")
+            return
+        }
+        runCatching {
+            val intent = android.content.Intent(
+                android.content.Intent.ACTION_CALL,
+                android.net.Uri.parse("tel:" + android.net.Uri.encode(number))
+            ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+            app.startActivity(intent)
+        }.onFailure {
+            _ui.value = _ui.value.copy(lastButton = "Unable to start call")
+        }
+    }
+
+'''
+    if marker not in vm_src: raise SystemExit("Calls renderer marker missing for dial action")
+    vm_src = vm_src.replace(marker, dial + marker, 1)
+
+# Joystick: left/right highlight recent calls; centre calls the selected number.
+old = '''                    tripperMode == "MUSIC" && centreCode >= 0 && code == centreCode -> { mediaInfo.togglePlayback(); label = "Play / pause" }
+                    tripperMode == "MUSIC" && code == leftCode -> { mediaInfo.skipPrevious(); label = "Previous track" }'''
+new = '''                    tripperMode == "CALLS" && code == leftCode -> {
+                        daikichiSelectedCallIndex = (daikichiSelectedCallIndex + 3) % 4
+                        label = "Previous recent call"
+                    }
+                    tripperMode == "CALLS" && code == rightCode -> {
+                        daikichiSelectedCallIndex = (daikichiSelectedCallIndex + 1) % 4
+                        label = "Next recent call"
+                    }
+                    tripperMode == "CALLS" && centreCode >= 0 && code == centreCode -> {
+                        dialSelectedRecentCall()
+                        label = "Calling selected recent number"
+                    }
+                    tripperMode == "MUSIC" && centreCode >= 0 && code == centreCode -> { mediaInfo.togglePlayback(); label = "Play / pause" }
+                    tripperMode == "MUSIC" && code == leftCode -> { mediaInfo.skipPrevious(); label = "Previous track" }'''
+if old in vm_src: vm_src = vm_src.replace(old,new,1)
+else: raise SystemExit("Joystick music action anchor missing for Calls controls")
+
+# Render selectable history with a visible highlight and clear control hints.
+vm_src = vm_src.replace(
+    '"CALLS" -> drawDaikichiCallsScreen(canvas, CallInfoProvider.incomingCall.value?.caller)',
+    '"CALLS" -> drawDaikichiCallsScreen(canvas, CallInfoProvider.incomingCall.value?.caller)', 1
+)
+vm_src = vm_src.replace(
+    '        history.take(4).forEachIndexed { index, line ->\n            canvas.drawText(line.take(58), w/2f, 205f + index*17f, launcherMutedPaint)\n        }\n        launcherMutedPaint.textSize = 9f\n        canvas.drawText("UP · Back to launcher", w/2f, h-18f, launcherMutedPaint)',
+    '''        history.take(4).forEachIndexed { index, line ->
+            val y = 205f + index*17f
+            if (index == daikichiSelectedCallIndex) {
+                val hi = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF245A83.toInt() }
+                canvas.drawRoundRect(18f, y-11f, w-18f, y+4f, 5f, 5f, hi)
+            }
+            canvas.drawText(line.take(58), w/2f, y, launcherMutedPaint)
+        }
+        launcherMutedPaint.textSize = 9f
+        canvas.drawText("LEFT/RIGHT · SELECT     CENTRE · CALL", w/2f, h-30f, launcherMutedPaint)
+        canvas.drawText("UP · Back to launcher", w/2f, h-16f, launcherMutedPaint)''', 1
+)
+vm_file.write_text(vm_src)
