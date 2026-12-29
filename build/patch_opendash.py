@@ -3528,8 +3528,9 @@ if 'MAPTILER_API_KEY' not in gradle_src:
 gradle_file.write_text(gradle_src)
 map_file = base/'ui/components/OpenDashMap.kt'
 map_src = map_file.read_text()
-map_src = map_src.replace('private const val STYLE_URL = "https://tiles.openfreemap.org/styles/liberty"', 'private fun mapStyleUrl(): String {\n    val key = com.example.opendash.BuildConfig.MAPTILER_API_KEY\n    return if (key.isNotBlank()) "https://api.maptiler.com/maps/streets-v2/style.json?key=$key" else "https://tiles.openfreemap.org/styles/liberty"\n}')
-map_src = map_src.replace('fromUri(STYLE_URL)', 'fromUri(mapStyleUrl())')
+# Keep the phone's interactive vector map on the proven, keyless OpenFreeMap style.
+# MapTiler is used only for Tripper raster tiles, with a fallback on failed requests.
+map_src = map_src.replace('fromUri(mapStyleUrl())', 'fromUri(STYLE_URL)')
 map_file.write_text(map_src)
 
 # Final simulator purge: remove both historical multiline and compact route insertions.
@@ -3711,6 +3712,66 @@ tile_src = tile_src.replace(
             val url = URL(tileUrl)
             val conn = (net?.openConnection(url) ?: url.openConnection()) as HttpURLConnection'''
 )
+# Validate MapTiler responses and fall back to OSM on HTTP, network, or image decode errors.
+tile_fetch_old = '''            val url = URL(tileUrl)
+            val conn = (net?.openConnection(url) ?: url.openConnection()) as HttpURLConnection
+            conn.setRequestProperty("User-Agent", USER_AGENT)
+            conn.connectTimeout = 8_000
+            conn.readTimeout = 8_000
+            val bytes = conn.inputStream.use { it.readBytes() }
+            conn.disconnect()
+            diskFile(key).writeBytes(bytes)
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)'''
+tile_fetch_new = '''            val apiKey = com.example.opendash.BuildConfig.MAPTILER_API_KEY.trim()
+            val encodedKey = java.net.URLEncoder.encode(apiKey, "UTF-8")
+            val urls = buildList {
+                if (apiKey.isNotBlank()) add(MAPTILER_URL.format(z, x, safeY, encodedKey))
+                add(OSM_URL.format(z, x, safeY))
+            }
+            var bitmap: Bitmap? = null
+            var lastError: Exception? = null
+            for (tileUrl in urls) {
+                var conn: HttpURLConnection? = null
+                try {
+                    val url = URL(tileUrl)
+                    conn = (net?.openConnection(url) ?: url.openConnection()) as HttpURLConnection
+                    conn.setRequestProperty("User-Agent", USER_AGENT)
+                    conn.setRequestProperty("Accept", "image/png,image/*;q=0.9,*/*;q=0.5")
+                    conn.connectTimeout = 4_000
+                    conn.readTimeout = 5_000
+                    conn.instanceFollowRedirects = true
+                    val status = conn.responseCode
+                    if (status !in 200..299) throw java.io.IOException("Tile HTTP status " + status)
+                    val bytes = conn.inputStream.use { it.readBytes() }
+                    val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                        ?: throw java.io.IOException("Invalid tile image")
+                    diskFile(key).apply { parentFile?.mkdirs(); writeBytes(bytes) }
+                    bitmap = decoded
+                    break
+                } catch (e: Exception) {
+                    lastError = e
+                } finally {
+                    conn?.disconnect()
+                }
+            }
+            if (bitmap == null) throw (lastError ?: java.io.IOException("No tile source available"))
+            bitmap'''
+if tile_fetch_old not in tile_src:
+    tile_src = tile_src.replace('''            val url = URL(tileUrl)
+            val conn = (net?.openConnection(url) ?: url.openConnection()) as HttpURLConnection
+            conn.setRequestProperty("User-Agent", USER_AGENT)
+            conn.connectTimeout = 8_000
+            conn.readTimeout = 8_000
+            val bytes = conn.inputStream.use { it.readBytes() }
+            conn.disconnect()
+            diskFile(key).writeBytes(bytes)
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)''', tile_fetch_new)
+else:
+    tile_src = tile_src.replace(tile_fetch_old, tile_fetch_new)
+if "val urls = buildList" not in tile_src:
+    raise SystemExit("MapTiler fallback patch failed to apply")
+tile_src = tile_src.replace("private const val MIN_FETCH_GAP_MS = 60L", "private const val MIN_FETCH_GAP_MS = 250L")
+
 if "URL_TEMPLATE" in tile_src or "mt1.google.com/vt" in tile_src:
     raise SystemExit("Tripper tile source replacement did not fully apply")
 if "MAPTILER_URL" not in tile_src or "tiles_maptiler_osm" not in tile_src:
@@ -3915,8 +3976,8 @@ if "private var daikichiSmartFps" not in vm_src:
     )
     helper_anchor = "    private fun tick() {"
     helper = """
-    // Local feedback controller. It measures actual encode/drain work and frame
-    // loop pressure, then changes target in asymmetric steps with a stability window.
+    // Local feedback controller. It measures encode/drain time against the current
+    // frame budget, reacts to sustained pressure, and ramps up slowly.
     private fun updateDaikichiSmartFps(workMs: Long, loopMs: Long) {
         val now = android.os.SystemClock.elapsedRealtime()
         daikichiFpsWindowFrames++
@@ -3924,11 +3985,16 @@ if "private var daikichiSmartFps" not in vm_src:
         if (daikichiFpsWindowStarted == 0L) daikichiFpsWindowStarted = now
         if (now - daikichiFpsWindowStarted < 5000L) return
 
-        val avgWork = daikichiFpsWindowWorkMs.toDouble() / daikichiFpsWindowFrames.coerceAtLeast(1)
+        val samples = daikichiFpsWindowFrames.coerceAtLeast(1)
+        val avgWork = daikichiFpsWindowWorkMs.toDouble() / samples
+        val currentFps = daikichiSmartFps.coerceIn(4, 24)
+        val frameBudgetMs = 1000.0 / currentFps
         val thermalHot = _ui.value.thermal.contains("HOT", ignoreCase = true) ||
             _ui.value.thermal.contains("CRITICAL", ignoreCase = true)
-        val severe = thermalHot || avgWork > 65.0 || loopMs > 250L
-        val moderate = avgWork > 38.0 || loopMs > 165L
+        // Count sustained pressure relative to the current frame budget.
+        val pressured = avgWork >= frameBudgetMs * 0.82 || loopMs >= frameBudgetMs * 1.25
+        val severe = thermalHot || avgWork >= frameBudgetMs * 1.45 || loopMs >= frameBudgetMs * 2.0
+        val moderate = !severe && pressured
 
         when {
             severe -> {
@@ -3941,7 +4007,7 @@ if "private var daikichiSmartFps" not in vm_src:
                 daikichiFpsStableWindows = 0
                 daikichiFpsLastAdjustment = now
             }
-            avgWork < 22.0 && loopMs < 90L && !thermalHot -> daikichiFpsStableWindows++
+            avgWork < frameBudgetMs * 0.45 && loopMs < frameBudgetMs * 0.70 && !thermalHot -> daikichiFpsStableWindows++
             else -> daikichiFpsStableWindows = 0
         }
 
