@@ -235,11 +235,16 @@ edit(base/"viewmodel/DashViewModel.kt",
                     .getSharedPreferences("guerrilla_dash", Application.MODE_PRIVATE)
                     .getString("stream_mode", "Normal") ?: "Normal"
                 val targetFps = when (streamMode) {
+                    "Experimental 24 FPS" -> 24
                     "Performance" -> FPS_PERFORMANCE
                     "Smooth" -> FPS_SMOOTH
                     else -> FPS_NORMAL
                 }
-                delay(1000L / targetFps)''')
+                val smartFpsEnabled = getApplication<Application>()
+                    .getSharedPreferences("guerrilla_dash", Application.MODE_PRIVATE)
+                    .getBoolean("smart_fps_enabled", true)
+                val effectiveFps = if (smartFpsEnabled) daikichiSmartFps.coerceIn(4, 24) else targetFps
+                delay(1000L / effectiveFps)''')
 
 # The workflow branding step sets the Android launcher label to Daikichi.
 
