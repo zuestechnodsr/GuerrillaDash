@@ -3693,7 +3693,7 @@ tile_src = tile_src.replace(
 '''        // MapTiler raster tiles are rendered to bitmaps for the low-overhead Tripper pipeline.
         // OpenStreetMap's standard raster endpoint is the no-key fallback.
         private const val MAPTILER_URL =
-            "https://api.maptiler.com/maps/streets-v2/%d/%d/%d.png?key=%s"
+            "https://api.maptiler.com/maps/streets-v2/256/%d/%d/%d.png?key=%s"
         private const val OSM_URL =
             "https://tile.openstreetmap.org/%d/%d/%d.png"
         private const val USER_AGENT = "Daikichi/1.0 (Android; personal motorcycle navigation)"'''
