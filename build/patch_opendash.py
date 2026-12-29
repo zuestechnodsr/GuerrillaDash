@@ -3509,3 +3509,17 @@ if "private var mediaObserverStarted = false" not in provider_src:
         "    @Synchronized fun stop() {\n        mediaObserverStarted = false\n        runCatching { sessionManager?.removeOnActiveSessionsChangedListener(sessionsCallback) }"
     )
 provider.write_text(provider_src)
+
+
+# MapTiler phone map configuration
+gradle_file = Path('app/build.gradle.kts')
+gradle_src = gradle_file.read_text()
+if 'MAPTILER_API_KEY' not in gradle_src:
+    gradle_src = gradle_src.replace('val googleWebClientId = providers.gradleProperty("GOOGLE_WEB_CLIENT_ID").orNull', 'val mapTilerApiKey = providers.gradleProperty("MAPTILER_API_KEY").orNull.orEmpty()\nval googleWebClientId = providers.gradleProperty("GOOGLE_WEB_CLIENT_ID").orNull', 1)
+    gradle_src = gradle_src.replace('        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"', '        buildConfigField("String", "MAPTILER_API_KEY", "\\"\${mapTilerApiKey}\\"")\n        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"', 1)
+gradle_file.write_text(gradle_src)
+map_file = base/'ui/components/OpenDashMap.kt'
+map_src = map_file.read_text()
+map_src = map_src.replace('private const val STYLE_URL = "https://tiles.openfreemap.org/styles/liberty"', 'private fun mapStyleUrl(): String {\n    val key = com.example.opendash.BuildConfig.MAPTILER_API_KEY\n    return if (key.isNotBlank()) "https://api.maptiler.com/maps/streets-v2/style.json?key=$key" else "https://tiles.openfreemap.org/styles/liberty"\n}')
+map_src = map_src.replace('fromUri(STYLE_URL)', 'fromUri(mapStyleUrl())')
+map_file.write_text(map_src)
