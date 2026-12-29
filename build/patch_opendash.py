@@ -3708,3 +3708,110 @@ if "URL_TEMPLATE" in tile_src or "mt1.google.com/vt" in tile_src:
 if "MAPTILER_URL" not in tile_src or "tiles_maptiler_osm" not in tile_src:
     raise SystemExit("MapTiler Tripper tile patch incomplete")
 tile_file.write_text(tile_src)
+
+
+# ── Independent GPS on the rider map (does not depend on Tripper Wi-Fi) ──
+map_file = base/"ui/components/OpenDashMap.kt"
+map_src = map_file.read_text()
+if "daikichiLiveGpsLocation" not in map_src:
+    map_src = map_src.replace(
+        "import android.graphics.Path",
+        "import android.graphics.Path\nimport android.Manifest\nimport android.content.pm.PackageManager\nimport android.location.LocationListener\nimport android.location.LocationManager\nimport androidx.core.content.ContextCompat"
+    )
+    map_src = map_src.replace(
+        "    val context = LocalContext.current\n    remember { MapLibre.getInstance(context) }",
+        """    val context = LocalContext.current
+    val daikichiLiveGpsLocation = remember { mutableStateOf<Pair<Double, Double>?>(null) }
+    DisposableEffect(context, hasLocationPermission) {
+        val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        val manager = context.getSystemService(android.content.Context.LOCATION_SERVICE) as LocationManager
+        val listener = object : LocationListener {
+            override fun onLocationChanged(location: android.location.Location) {
+                daikichiLiveGpsLocation.value = location.latitude to location.longitude
+            }
+        }
+        if (granted) {
+            runCatching {
+                manager.getLastKnownLocation(LocationManager.GPS_PROVIDER)?.let {
+                    daikichiLiveGpsLocation.value = it.latitude to it.longitude
+                }
+            }
+            runCatching {
+                if (manager.isProviderEnabled(LocationManager.GPS_PROVIDER))
+                    manager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 2000L, 3f, listener)
+            }
+            runCatching {
+                if (manager.isProviderEnabled(LocationManager.NETWORK_PROVIDER))
+                    manager.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 3000L, 10f, listener)
+            }
+        }
+        onDispose { runCatching { manager.removeUpdates(listener) } }
+    }
+    val effectiveLat = riderLat ?: daikichiLiveGpsLocation.value?.first
+    val effectiveLng = riderLng ?: daikichiLiveGpsLocation.value?.second
+    remember { MapLibre.getInstance(context) }"""
+    )
+    map_src = map_src.replace(
+        "LaunchedEffect(styleReady, routePoints.size, dest, riderLat, riderLng, riderBearing, navMode)",
+        "LaunchedEffect(styleReady, routePoints.size, dest, effectiveLat, effectiveLng, riderBearing, navMode)"
+    )
+    map_src = map_src.replace(
+        "if (navMode && riderLat != null && riderLng != null) {",
+        "if (effectiveLat != null && effectiveLng != null) {"
+    )
+    map_src = map_src.replace(
+        "LatLng(riderLat, riderLng)",
+        "LatLng(effectiveLat, effectiveLng)"
+    )
+    map_src = map_src.replace(
+        "LaunchedEffect(styleReady, riderLat, riderLng, riderBearing, navMode, fitRoute, routePoints.size)",
+        "LaunchedEffect(styleReady, effectiveLat, effectiveLng, riderBearing, navMode, fitRoute, routePoints.size)"
+    )
+    map_src = map_src.replace(
+        "riderLat != null && riderLng != null -> {",
+        "effectiveLat != null && effectiveLng != null -> {"
+    )
+    map_src = map_src.replace(
+        "val target = LatLng(riderLat, riderLng)",
+        "val target = LatLng(effectiveLat, effectiveLng)"
+    )
+    map_file.write_text(map_src)
+
+# Ask for GPS permission independently of Wi-Fi/Tripper connection.
+dash_file = base/"ui/screens/DashScreen.kt"
+dash_src = dash_file.read_text()
+if "daikichiLocationPermissionLauncher" not in dash_src:
+    anchor = """    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { results ->
+        if (essentialPermissions.all { results[it] == true }) vm.connect()
+    }"""
+    addition = anchor + """
+    val daikichiLocationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { /* GPS updates start independently of the dash connection. */ }
+    LaunchedEffect(Unit) {
+        val fineGranted = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        val coarseGranted = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        if (!fineGranted && !coarseGranted) {
+            daikichiLocationPermissionLauncher.launch(Manifest.permission.ACCESS_FINE_LOCATION)
+        }
+    }"""
+    if anchor not in dash_src:
+        raise SystemExit("DashScreen permission launcher anchor missing for independent GPS")
+    dash_src = dash_src.replace(anchor, addition, 1)
+    dash_src = dash_src.replace(
+        "hasLocationPermission = hasEssentialPermissions(),",
+        "hasLocationPermission = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED || ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED,"
+    )
+dash_file.write_text(dash_src)
+
+# Coarse permission allows Android's approximate-location choice to work too.
+manifest = base.parents[5]/"src/main/AndroidManifest.xml"
+manifest_src = manifest.read_text()
+if 'android.permission.ACCESS_COARSE_LOCATION' not in manifest_src:
+    manifest_src = manifest_src.replace(
+        '<uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />',
+        '<uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />\n    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />',
+        1
+    )
+manifest.write_text(manifest_src)
