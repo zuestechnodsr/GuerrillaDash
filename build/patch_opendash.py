@@ -3883,3 +3883,105 @@ if "daikichiMusicHoldCode" not in vm_src:
         raise SystemExit("Music left/right joystick branches not found for volume-hold patch")
     vm_src = vm_src.replace(old_left, new_left, 1).replace(old_right, new_right, 1)
     vm_file.write_text(vm_src)
+
+
+# ── Daikichi Smart FPS adaptive controller (4..24; +4 up, -2/-3 down) ──
+enc_file = base/"dash/video/DashEncoder.kt"
+enc_src = enc_file.read_text()
+enc_src = enc_src.replace("const val FPS     = 4", "const val FPS     = 24", 1)
+enc_file.write_text(enc_src)
+
+vm_file = base/"viewmodel/DashViewModel.kt"
+vm_src = vm_file.read_text()
+if "daikichiSmartFps" not in vm_src:
+    vm_src = vm_src.replace(
+        "    @Volatile private var camMoving = false",
+        """    @Volatile private var camMoving = false
+    @Volatile private var daikichiSmartFps = 8
+    private var daikichiFpsStableWindows = 0
+    private var daikichiFpsWindowStarted = 0L
+    private var daikichiFpsWindowFrames = 0
+    private var daikichiFpsWindowWorkMs = 0L
+    private var daikichiFpsLastAdjustment = 0L""",
+        1
+    )
+    helper_anchor = "    private fun tick() {"
+    helper = """
+    // Local feedback controller. It measures actual encode/drain work and frame
+    // loop pressure, then changes target in asymmetric steps with a stability window.
+    private fun updateDaikichiSmartFps(workMs: Long, loopMs: Long) {
+        val now = android.os.SystemClock.elapsedRealtime()
+        daikichiFpsWindowFrames++
+        daikichiFpsWindowWorkMs += workMs
+        if (daikichiFpsWindowStarted == 0L) daikichiFpsWindowStarted = now
+        if (now - daikichiFpsWindowStarted < 5000L) return
+
+        val avgWork = daikichiFpsWindowWorkMs.toDouble() / daikichiFpsWindowFrames.coerceAtLeast(1)
+        val thermalHot = _ui.value.thermal.contains("HOT", ignoreCase = true) ||
+            _ui.value.thermal.contains("CRITICAL", ignoreCase = true)
+        val severe = thermalHot || avgWork > 65.0 || loopMs > 250L
+        val moderate = avgWork > 38.0 || loopMs > 165L
+
+        when {
+            severe -> {
+                daikichiSmartFps = (daikichiSmartFps - 3).coerceAtLeast(4)
+                daikichiFpsStableWindows = 0
+                daikichiFpsLastAdjustment = now
+            }
+            moderate -> {
+                daikichiSmartFps = (daikichiSmartFps - 2).coerceAtLeast(4)
+                daikichiFpsStableWindows = 0
+                daikichiFpsLastAdjustment = now
+            }
+            avgWork < 22.0 && loopMs < 90L && !thermalHot -> daikichiFpsStableWindows++
+            else -> daikichiFpsStableWindows = 0
+        }
+
+        // Require three consecutive healthy windows and a cooldown before ramping up.
+        if (daikichiFpsStableWindows >= 3 && now - daikichiFpsLastAdjustment >= 15000L) {
+            daikichiSmartFps = (daikichiSmartFps + 4).coerceAtMost(24)
+            daikichiFpsStableWindows = 0
+            daikichiFpsLastAdjustment = now
+        }
+        daikichiFpsWindowStarted = now
+        daikichiFpsWindowFrames = 0
+        daikichiFpsWindowWorkMs = 0L
+    }
+
+"""
+    if helper_anchor not in vm_src: raise SystemExit("Smart FPS insertion point missing")
+    vm_src = vm_src.replace(helper_anchor, helper + helper_anchor, 1)
+
+    # Instrument the existing stream loop without changing packet/codec lifecycle.
+    vm_src = vm_src.replace(
+        """                try {
+                    tick()
+                    // Push the (possibly cached) frame to the encoder at a steady 4 fps.
+                    val bmp = frameBitmap
+                    val enc = encoder
+                    if (bmp != null && enc != null) {
+                        enc.renderFrame { canvas -> canvas.drawBitmap(bmp, 0f, 0f, null) }
+                        enc.drain()
+                    }""",
+        """                val loopStarted = android.os.SystemClock.elapsedRealtime()
+                try {
+                    tick()
+                    // Encoder is configured for 24 FPS; adaptive pacing controls actual feed rate.
+                    val bmp = frameBitmap
+                    val enc = encoder
+                    var workMs = 0L
+                    if (bmp != null && enc != null) {
+                        val workStarted = android.os.SystemClock.elapsedRealtime()
+                        enc.renderFrame { canvas -> canvas.drawBitmap(bmp, 0f, 0f, null) }
+                        enc.drain()
+                        workMs = android.os.SystemClock.elapsedRealtime() - workStarted
+                    }
+                    updateDaikichiSmartFps(workMs, android.os.SystemClock.elapsedRealtime() - loopStarted)""",
+        1
+    )
+    vm_src = vm_src.replace(
+        "delay(1000L / (if (camMoving) FPS_MOVING else FPS_IDLE))",
+        "delay(1000L / daikichiSmartFps.coerceIn(4, 24))",
+        1
+    )
+    vm_file.write_text(vm_src)
