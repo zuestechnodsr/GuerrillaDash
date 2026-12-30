@@ -4303,87 +4303,79 @@ if location_parser.exists():
     location_parser.write_text(lp)
 
 
-# ── Joystick compatibility test: remove Daikichi joystick learning layer ──
-# Let the Tripper's own button negotiation and the standard event handler run.
-import re
-joystick_vm = base/"viewmodel/DashViewModel.kt"
-jv = joystick_vm.read_text()
-jv = re.sub(
-    r'    val joystickLearnTarget: String\? = null,\n    val joystickLearnedCodes: Map<String, Int> = emptyMap\(\),\n',
-    '',
-    jv,
-    count=1,
-)
-jv = re.sub(
-    r'    private val joystickPrefs = app\.getSharedPreferences\("daikichi_joystick", Application\.MODE_PRIVATE\)\n\n    init \{.*?\n    \}\n\n    fun startJoystickLearning\(action: String\) \{.*?\n    \}\n',
-    '',
-    jv,
-    count=1,
-    flags=re.S,
-)
-callback_start = jv.find("        session.onButton = { btn ->")
-callback_end = jv.find("\n        }\n    }\n\n    private fun refreshStage()", callback_start)
-if callback_start < 0 or callback_end < 0:
-    raise SystemExit("Cannot locate joystick callback for compatibility test")
-standard_callback = """        session.onButton = { btn ->
-            val code = btn.toInt() and 0xFF
-            val call = CallInfoProvider.incomingCall.value
-            val mediaActive = mediaInfo.nowPlaying.value != null
-            val label = when {
-                call?.incoming == true && code == BTN_CALL_ANSWER -> {
-                    answerCall(call)
-                    "Call answered"
-                }
-                call != null && code == BTN_CALL_REJECT -> {
-                    endCall(call)
-                    if (call.incoming) "Call rejected" else "Call ended"
-                }
-                isIdleWallpaperMode() && code == BTN_MEDIA_NEXT -> {
-                    cycleWallpaper(1)
-                    "Next wallpaper"
-                }
-                isIdleWallpaperMode() && code == BTN_MEDIA_PREVIOUS -> {
-                    cycleWallpaper(-1)
-                    "Previous wallpaper"
-                }
-                !isIdleWallpaperMode() && mediaActive && code == BTN_MEDIA_NEXT -> {
-                    mediaInfo.skipNext()
-                    "Next track"
-                }
-                !isIdleWallpaperMode() && mediaActive && code == BTN_MEDIA_PREVIOUS -> {
-                    mediaInfo.skipPrevious()
-                    "Previous track"
-                }
-                code == BTN_MAP_ZOOM_IN || (!mediaActive && code == BTN_MEDIA_NEXT) -> {
-                    zoomIn()
-                    "Zoom in"
-                }
-                code == BTN_MAP_ZOOM_OUT || (!mediaActive && code == BTN_MEDIA_PREVIOUS) -> {
-                    zoomOut()
-                    "Zoom out"
-                }
-                isIdleWallpaperMode() && isNextWallpaperButton(code) -> {
-                    cycleWallpaper(1)
-                    "Next wallpaper"
-                }
-                isIdleWallpaperMode() && isPreviousWallpaperButton(code) -> {
-                    cycleWallpaper(-1)
-                    "Previous wallpaper"
-                }
-                else -> "code 0x" + code.toString(16).uppercase()
-            }
-            _ui.value = _ui.value.copy(lastButton = label)
-        }"""
-jv = jv[:callback_start] + standard_callback + jv[callback_end + len("\n        }"):]
-joystick_vm.write_text(jv)
+# ── Top-centre phone status strip on the Tripper idle wallpaper ───────────────
+# Return to the #125 joystick baseline; add only date, time and phone battery.
+vm_file = base/"viewmodel/DashViewModel.kt"
+vm_src = vm_file.read_text()
+if "drawDaikichiTopStatus(canvas)" not in vm_src:
+    vm_src = vm_src.replace(
+        "drawDaikichiIdleLockscreen(canvas, loc?.latitude, loc?.longitude)",
+        "drawDaikichiIdleLockscreen(canvas, loc?.latitude, loc?.longitude)\n                drawDaikichiTopStatus(canvas)",
+        1,
+    )
+    anchor = "    private val callOverlayBackground by lazy {"
+    status = """    private fun drawDaikichiTopStatus(canvas: Canvas) {
+        val context = getApplication<Application>()
+        val batteryIntent = context.registerReceiver(
+            null,
+            android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED),
+        )
+        val level = batteryIntent?.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL, -1) ?: -1
+        val scale = batteryIntent?.getIntExtra(android.os.BatteryManager.EXTRA_SCALE, 100) ?: 100
+        val percent = if (level >= 0 && scale > 0) (level * 100 / scale).coerceIn(0, 100) else -1
+        val now = java.util.Date()
+        val date = java.text.SimpleDateFormat("EEE  d MMM", java.util.Locale.getDefault()).format(now)
+        val time = java.text.SimpleDateFormat("h:mm", java.util.Locale.getDefault()).format(now)
+        val w = canvas.width.toFloat()
+        val center = w / 2f
+        val label = "$date  ·  $time"
+        val textPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.WHITE
+            textSize = 13f
+            textAlign = android.graphics.Paint.Align.CENTER
+            typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+            setShadowLayer(3f, 0f, 1f, android.graphics.Color.BLACK)
+        }
+        val batteryPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = if (percent in 0..15) 0xFFFF7777.toInt() else 0xFFE5BD70.toInt()
+            style = android.graphics.Paint.Style.STROKE
+            strokeWidth = 1.7f
+        }
+        val fillPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = batteryPaint.color
+            style = android.graphics.Paint.Style.FILL
+        }
+        val value = if (percent >= 0) "$percent%" else "--%"
+        val groupWidth = textPaint.measureText(label) + 48f
+        val left = center - groupWidth / 2f
+        val panel = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0x88060B12.toInt()
+        }
+        canvas.drawRoundRect(left - 10f, 8f, center + groupWidth / 2f + 10f, 34f, 10f, 10f, panel)
+        canvas.drawText(label, left + textPaint.measureText(label) / 2f, 25f, textPaint)
+        val bx = left + textPaint.measureText(label) + 10f
+        val by = 14f
+        canvas.drawRoundRect(bx, by, bx + 20f, by + 11f, 2f, 2f, batteryPaint)
+        canvas.drawRect(bx + 20f, by + 3.5f, bx + 22.5f, by + 7.5f, fillPaint)
+        if (percent >= 0) {
+            val innerWidth = 16f * percent / 100f
+            canvas.drawRect(bx + 2f, by + 2f, bx + 2f + innerWidth, by + 9f, fillPaint)
+        }
+        textPaint.textAlign = android.graphics.Paint.Align.LEFT
+        textPaint.textSize = 11f
+        canvas.drawText(value, bx + 27f, 24f, textPaint)
+    }
 
-joystick_settings = base/"ui/screens/SettingsScreen.kt"
-js = joystick_settings.read_text()
-js = re.sub(
-    r'        SectionLabel\("Tripper joystick"\).*?\n        SectionLabel\("During a ride"\)',
-    '        SectionLabel("During a ride")',
-    js,
-    count=1,
-    flags=re.S,
-)
-joystick_settings.write_text(js)
+"""
+    if anchor not in vm_src:
+        raise SystemExit("Unable to locate renderer insertion point for top status strip")
+    vm_src = vm_src.replace(anchor, status + anchor, 1)
+    vm_file.write_text(vm_src)
+
+# Refresh the idle frame once per second so the clock remains live while stationary.
+vm_file = base/"viewmodel/DashViewModel.kt"
+vm_src = vm_file.read_text()
+needle = "                append(wallpaperFrameRevision)\n"
+if needle in vm_src and "append(android.os.SystemClock.elapsedRealtime() / 1000L)" not in vm_src:
+    vm_src = vm_src.replace(needle, needle + "                append(android.os.SystemClock.elapsedRealtime() / 1000L)\n", 1)
+    vm_file.write_text(vm_src)
