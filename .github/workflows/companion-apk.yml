@@ -99,17 +99,18 @@ jobs:
       - name: Sign APKs with persistent Daikichi release key
         working-directory: upstream
         env:
-          DAiKICHI_KEYSTORE_B64: ${{ secrets.DAIKICHI_KEYSTORE_BASE64 }}
-          DAiKICHI_STORE_PASSWORD: ${{ secrets.DAIKICHI_KEYSTORE_PASSWORD }}
-          DAiKICHI_KEY_PASSWORD: ${{ secrets.DAIKICHI_KEY_PASSWORD }}
-          DAiKICHI_KEY_ALIAS: ${{ secrets.DAIKICHI_KEY_ALIAS }}
+          DAIKICHI_KEYSTORE_B64: ${{ secrets.DAIKICHI_KEYSTORE_BASE64 }}
+          DAIKICHI_STORE_PASSWORD: ${{ secrets.DAIKICHI_KEYSTORE_PASSWORD }}
+          DAIKICHI_KEY_PASSWORD: ${{ secrets.DAIKICHI_KEY_PASSWORD }}
+          DAIKICHI_KEY_ALIAS: ${{ secrets.DAIKICHI_KEY_ALIAS }}
         run: |
           set -euo pipefail
-          test -n "$DAiKICHI_KEYSTORE_B64" || { echo "Missing DAIKICHI_KEYSTORE_BASE64 repository secret"; exit 1; }
-          test -n "$DAiKICHI_STORE_PASSWORD" || { echo "Missing DAIKICHI_KEYSTORE_PASSWORD repository secret"; exit 1; }
-          test -n "$DAiKICHI_KEY_PASSWORD" || { echo "Missing DAIKICHI_KEY_PASSWORD repository secret"; exit 1; }
-          test -n "$DAiKICHI_KEY_ALIAS" || { echo "Missing DAIKICHI_KEY_ALIAS repository secret"; exit 1; }
-          printf '%s' "$DAiKICHI_KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/daikichi-release.jks"
+          test -n "$DAIKICHI_KEYSTORE_B64" || { echo "Missing DAIKICHI_KEYSTORE_BASE64 repository secret"; exit 1; }
+          test -n "$DAIKICHI_STORE_PASSWORD" || { echo "Missing DAIKICHI_KEYSTORE_PASSWORD repository secret"; exit 1; }
+          test -n "$DAIKICHI_KEY_PASSWORD" || { echo "Missing DAIKICHI_KEY_PASSWORD repository secret"; exit 1; }
+          test -n "$DAIKICHI_KEY_ALIAS" || { echo "Missing DAIKICHI_KEY_ALIAS repository secret"; exit 1; }
+          printf '%s' "$DAIKICHI_KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/daikichi-release.jks"
+          keytool -list -keystore "$RUNNER_TEMP/daikichi-release.jks" -storepass "$DAIKICHI_STORE_PASSWORD" -alias "$DAIKICHI_KEY_ALIAS" >/dev/null
           APKSIGNER="$ANDROID_HOME/build-tools/36.0.0/apksigner"
           ZIPALIGN="$ANDROID_HOME/build-tools/36.0.0/zipalign"
           for apk in app/build/outputs/apk/debug/app-arm64-v8a-debug.apk app/build/outputs/apk/debug/app-universal-debug.apk; do
@@ -117,7 +118,7 @@ jobs:
             aligned="${apk%.apk}-aligned.apk"
             "$ZIPALIGN" -f -p 4 "$apk" "$aligned"
             mv "$aligned" "$apk"
-            "$APKSIGNER" sign --ks "$RUNNER_TEMP/daikichi-release.jks" --ks-key-alias "$DAiKICHI_KEY_ALIAS" --ks-pass env:DAiKICHI_STORE_PASSWORD --key-pass env:DAiKICHI_KEY_PASSWORD "$apk"
+            "$APKSIGNER" sign --ks "$RUNNER_TEMP/daikichi-release.jks" --ks-key-alias "$DAIKICHI_KEY_ALIAS" --ks-pass env:DAIKICHI_STORE_PASSWORD --key-pass env:DAIKICHI_KEY_PASSWORD "$apk"
             "$APKSIGNER" verify --verbose "$apk"
           done
           rm -f "$RUNNER_TEMP/daikichi-release.jks"
