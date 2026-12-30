@@ -4427,3 +4427,97 @@ new_error = """                    WifiConnStatus.ERROR -> {
 if old_error not in vm_src:
     raise SystemExit("DashViewModel Wi-Fi ERROR collector changed; refusing patch")
 vm_file.write_text(vm_src.replace(old_error, new_error, 1))
+
+
+# ── Daikichi 1.0.2: readable Calls screen ──
+# Keep the Calls heading at the top, remove the oversized telephone artwork,
+# and render call-type arrows separately from larger, readable contact names.
+vm_file = base/"viewmodel/DashViewModel.kt"
+vm_src = vm_file.read_text()
+calls_renderer = r'''    private fun drawDaikichiCallsScreen(canvas: Canvas, caller: String?) {
+        val w = canvas.width.toFloat()
+        val h = canvas.height.toFloat()
+        canvas.drawColor(0xFF080D16.toInt())
+        val panel = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xFF172333.toInt()
+        }
+        canvas.drawRoundRect(12f, 10f, w-12f, h-10f, 16f, 16f, panel)
+
+        // Header first; no large phone logo competing with the call information.
+        launcherTextPaint.textAlign = android.graphics.Paint.Align.CENTER
+        launcherTextPaint.color = android.graphics.Color.WHITE
+        launcherTextPaint.textSize = 23f
+        launcherTextPaint.isFakeBoldText = true
+        canvas.drawText("CALLS", w/2f, h*0.13f, launcherTextPaint)
+        launcherTextPaint.isFakeBoldText = false
+
+        launcherTextPaint.textSize = 19f
+        canvas.drawText(caller?.takeIf { it.isNotBlank() }?.take(28) ?: "No active call",
+            w/2f, h*0.245f, launcherTextPaint)
+
+        launcherMutedPaint.textAlign = android.graphics.Paint.Align.LEFT
+        launcherMutedPaint.textSize = 10f
+        canvas.drawText("RECENT CALLS", 25f, h*0.355f, launcherMutedPaint)
+
+        val history = daikichiRecentCallHistory()
+        val rowTop = h*0.405f
+        val rowHeight = (h*0.115f).coerceAtLeast(28f)
+        val maxTextWidth = w-104f
+        fun fitText(value: String, paint: android.graphics.Paint, maxWidth: Float): String {
+            if (paint.measureText(value) <= maxWidth) return value
+            var s = value
+            while (s.isNotEmpty() && paint.measureText(s + "…") > maxWidth) s = s.dropLast(1)
+            return s + "…"
+        }
+        history.take(4).forEachIndexed { index, line ->
+            val parts = line.split("  ·  ")
+            val kind = parts.getOrNull(0).orEmpty()
+            val contact = parts.getOrNull(1)?.takeIf { it.isNotBlank() } ?: line
+            val time = parts.getOrNull(2).orEmpty()
+            val top = rowTop + index*rowHeight
+            val selected = index == daikichiSelectedCallIndex
+            if (selected) {
+                val highlight = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                    color = 0xFF245A83.toInt()
+                }
+                canvas.drawRoundRect(18f, top-17f, w-18f, top+rowHeight-3f, 7f, 7f, highlight)
+            }
+            val arrow = when (kind) {
+                "Incoming" -> "↙"
+                "Outgoing" -> "↗"
+                "Rejected", "Missed", "Blocked" -> "↘"
+                else -> "•"
+            }
+            launcherTextPaint.textAlign = android.graphics.Paint.Align.CENTER
+            launcherTextPaint.textSize = 22f
+            launcherTextPaint.color = when (kind) {
+                "Incoming" -> 0xFF55D69E.toInt()
+                "Outgoing" -> 0xFF62C5FF.toInt()
+                else -> 0xFFFF7777.toInt()
+            }
+            canvas.drawText(arrow, 39f, top+2f, launcherTextPaint)
+
+            launcherTextPaint.textAlign = android.graphics.Paint.Align.LEFT
+            launcherTextPaint.color = android.graphics.Color.WHITE
+            launcherTextPaint.textSize = 15f
+            launcherTextPaint.isFakeBoldText = true
+            canvas.drawText(fitText(contact, launcherTextPaint, maxTextWidth), 62f, top-2f, launcherTextPaint)
+            launcherTextPaint.isFakeBoldText = false
+            launcherMutedPaint.textAlign = android.graphics.Paint.Align.LEFT
+            launcherMutedPaint.textSize = 10f
+            canvas.drawText(fitText(time, launcherMutedPaint, maxTextWidth), 62f, top+13f, launcherMutedPaint)
+        }
+        launcherMutedPaint.textAlign = android.graphics.Paint.Align.CENTER
+        launcherMutedPaint.textSize = 9f
+        canvas.drawText("LEFT / RIGHT · SELECT     CENTRE · CALL", w/2f, h-31f, launcherMutedPaint)
+        canvas.drawText("UP · BACK TO LAUNCHER", w/2f, h-17f, launcherMutedPaint)
+        launcherTextPaint.textAlign = android.graphics.Paint.Align.LEFT
+        launcherTextPaint.color = android.graphics.Color.WHITE
+    }
+'''
+start = vm_src.find("    private fun drawDaikichiCallsScreen(canvas: Canvas, caller: String?) {")
+end = vm_src.find("    private fun drawDaikichiConfirmation(", start)
+if start < 0 or end < 0:
+    raise SystemExit("Could not locate Calls renderer boundaries for 1.0.2 UI update")
+vm_src = vm_src[:start] + calls_renderer + "\n" + vm_src[end:]
+vm_file.write_text(vm_src)
