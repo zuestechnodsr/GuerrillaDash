@@ -28,8 +28,9 @@ jobs:
         working-directory: upstream
         run: |
           sed -i 's/applicationId = "com.opendash.app"/applicationId = "com.daikichi.guerrilla450"/' app/build.gradle.kts
-          sed -i 's/versionCode = 15/versionCode = 101/; s/versionName = "1.3"/versionName = "1.0.1"/; /applicationIdSuffix = ".mui3"/d; s/resValue("string", "app_name", "OpenDash")/resValue("string", "app_name", "Daikichi")/' app/build.gradle.kts
+          sed -i 's/versionCode = 15/versionCode = 102/; s/versionName = "1.3"/versionName = "1.0.2"/; /applicationIdSuffix = ".mui3"/d; s/resValue("string", "app_name", "OpenDash")/resValue("string", "app_name", "Daikichi")/' app/build.gradle.kts
           sed -i 's/resValue("string", "app_name", "OpenDash")/resValue("string", "app_name", "Daikichi")/' app/build.gradle.kts
+          sed -i 's/include("armeabi-v7a", "arm64-v8a", "x86", "x86_64")/include("arm64-v8a")/; s/isUniversalApk = true/isUniversalApk = false/' app/build.gradle.kts
           sed -i 's/<string name="app_name">OpenDash<\//<string name="app_name">Daikichi<\//' app/src/main/res/values/strings.xml
 
       - name: Install GRR launcher icon
@@ -113,7 +114,7 @@ jobs:
           keytool -list -keystore "$RUNNER_TEMP/daikichi-release.jks" -storepass "$DAIKICHI_STORE_PASSWORD" -alias "$DAIKICHI_KEY_ALIAS" >/dev/null
           APKSIGNER="$ANDROID_HOME/build-tools/36.0.0/apksigner"
           ZIPALIGN="$ANDROID_HOME/build-tools/36.0.0/zipalign"
-          for apk in app/build/outputs/apk/debug/app-arm64-v8a-debug.apk app/build/outputs/apk/debug/app-universal-debug.apk; do
+          for apk in app/build/outputs/apk/debug/app-arm64-v8a-debug.apk; do
             test -f "$apk" || { echo "Expected supported APK missing: $apk"; exit 1; }
             aligned="${apk%.apk}-aligned.apk"
             "$ZIPALIGN" -f -p 4 "$apk" "$aligned"
@@ -127,9 +128,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: Daikichi-Full-debug-APK
-          path: |
-            upstream/app/build/outputs/apk/debug/app-arm64-v8a-debug.apk
-            upstream/app/build/outputs/apk/debug/app-universal-debug.apk
+          path: upstream/app/build/outputs/apk/debug/app-arm64-v8a-debug.apk
           if-no-files-found: error
 
       - name: Upload upstream licence and notices
