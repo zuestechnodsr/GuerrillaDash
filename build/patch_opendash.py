@@ -4301,3 +4301,87 @@ if location_parser.exists():
         else:
             raise SystemExit("LocationParser insertion anchor missing")
     location_parser.write_text(lp)
+
+
+# ── Joystick compatibility test: remove Daikichi learning/mapping layer ──
+# Let the Tripper's own button negotiation and the upstream event handling run.
+import re
+joystick_vm = base/"viewmodel/DashViewModel.kt"
+jv = joystick_vm.read_text()
+jv = jv.replace(
+    "    val joystickLearnTarget: String? = null,\\n    val joystickLearnedCodes: Map<String, Int> = emptyMap(),\\n",
+    ""
+)
+jv = re.sub(
+    r'    private val joystickPrefs = app\\.getSharedPreferences\\("daikichi_joystick", Application\\.MODE_PRIVATE\\)\\n\\n    init \\{.*?\\n    \\}\\n\\n    fun startJoystickLearning\\(action: String\\) \\{.*?\\n    \\}\\n',
+    "",
+    jv,
+    count=1,
+    flags=re.S,
+)
+callback_start = jv.find("        session.onButton = { btn ->")
+callback_end = jv.find("\\n        }\\n    }\\n\\n    private fun refreshStage()", callback_start)
+if callback_start < 0 or callback_end < 0:
+    raise SystemExit("Cannot locate joystick callback for compatibility test")
+standard_callback = """        session.onButton = { btn ->
+            val code = btn.toInt() and 0xFF
+            val call = CallInfoProvider.incomingCall.value
+            val mediaActive = mediaInfo.nowPlaying.value != null
+            val label = when {
+                call?.incoming == true && code == BTN_CALL_ANSWER -> {
+                    answerCall(call)
+                    "Call answered"
+                }
+                call != null && code == BTN_CALL_REJECT -> {
+                    endCall(call)
+                    if (call.incoming) "Call rejected" else "Call ended"
+                }
+                isIdleWallpaperMode() && code == BTN_MEDIA_NEXT -> {
+                    cycleWallpaper(1)
+                    "Next wallpaper"
+                }
+                isIdleWallpaperMode() && code == BTN_MEDIA_PREVIOUS -> {
+                    cycleWallpaper(-1)
+                    "Previous wallpaper"
+                }
+                !isIdleWallpaperMode() && mediaActive && code == BTN_MEDIA_NEXT -> {
+                    mediaInfo.skipNext()
+                    "Next track"
+                }
+                !isIdleWallpaperMode() && mediaActive && code == BTN_MEDIA_PREVIOUS -> {
+                    mediaInfo.skipPrevious()
+                    "Previous track"
+                }
+                code == BTN_MAP_ZOOM_IN || (!mediaActive && code == BTN_MEDIA_NEXT) -> {
+                    zoomIn()
+                    "Zoom in"
+                }
+                code == BTN_MAP_ZOOM_OUT || (!mediaActive && code == BTN_MEDIA_PREVIOUS) -> {
+                    zoomOut()
+                    "Zoom out"
+                }
+                isIdleWallpaperMode() && isNextWallpaperButton(code) -> {
+                    cycleWallpaper(1)
+                    "Next wallpaper"
+                }
+                isIdleWallpaperMode() && isPreviousWallpaperButton(code) -> {
+                    cycleWallpaper(-1)
+                    "Previous wallpaper"
+                }
+                else -> "code 0x" + code.toString(16).uppercase()
+            }
+            _ui.value = _ui.value.copy(lastButton = label)
+        }"""
+jv = jv[:callback_start] + standard_callback + jv[callback_end + len("\\n        }"):]
+joystick_vm.write_text(jv)
+
+joystick_settings = base/"ui/screens/SettingsScreen.kt"
+js = joystick_settings.read_text()
+js = re.sub(
+    r'        SectionLabel\\("Tripper joystick"\\).*?\\n        SectionLabel\\("During a ride"\\)',
+    '        SectionLabel("During a ride")',
+    js,
+    count=1,
+    flags=re.S,
+)
+joystick_settings.write_text(js)
