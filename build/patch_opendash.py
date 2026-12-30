@@ -4303,24 +4303,26 @@ if location_parser.exists():
     location_parser.write_text(lp)
 
 
-# ── Joystick compatibility test: remove Daikichi learning/mapping layer ──
-# Let the Tripper's own button negotiation and the upstream event handling run.
+# ── Joystick compatibility test: remove Daikichi joystick learning layer ──
+# Let the Tripper's own button negotiation and the standard event handler run.
 import re
 joystick_vm = base/"viewmodel/DashViewModel.kt"
 jv = joystick_vm.read_text()
-jv = jv.replace(
-    "    val joystickLearnTarget: String? = null,\\n    val joystickLearnedCodes: Map<String, Int> = emptyMap(),\\n",
-    ""
+jv = re.sub(
+    r'    val joystickLearnTarget: String\? = null,\n    val joystickLearnedCodes: Map<String, Int> = emptyMap\(\),\n',
+    '',
+    jv,
+    count=1,
 )
 jv = re.sub(
-    r'    private val joystickPrefs = app\\.getSharedPreferences\\("daikichi_joystick", Application\\.MODE_PRIVATE\\)\\n\\n    init \\{.*?\\n    \\}\\n\\n    fun startJoystickLearning\\(action: String\\) \\{.*?\\n    \\}\\n',
-    "",
+    r'    private val joystickPrefs = app\.getSharedPreferences\("daikichi_joystick", Application\.MODE_PRIVATE\)\n\n    init \{.*?\n    \}\n\n    fun startJoystickLearning\(action: String\) \{.*?\n    \}\n',
+    '',
     jv,
     count=1,
     flags=re.S,
 )
 callback_start = jv.find("        session.onButton = { btn ->")
-callback_end = jv.find("\\n        }\\n    }\\n\\n    private fun refreshStage()", callback_start)
+callback_end = jv.find("\n        }\n    }\n\n    private fun refreshStage()", callback_start)
 if callback_start < 0 or callback_end < 0:
     raise SystemExit("Cannot locate joystick callback for compatibility test")
 standard_callback = """        session.onButton = { btn ->
@@ -4372,13 +4374,13 @@ standard_callback = """        session.onButton = { btn ->
             }
             _ui.value = _ui.value.copy(lastButton = label)
         }"""
-jv = jv[:callback_start] + standard_callback + jv[callback_end + len("\\n        }"):]
+jv = jv[:callback_start] + standard_callback + jv[callback_end + len("\n        }"):]
 joystick_vm.write_text(jv)
 
 joystick_settings = base/"ui/screens/SettingsScreen.kt"
 js = joystick_settings.read_text()
 js = re.sub(
-    r'        SectionLabel\\("Tripper joystick"\\).*?\\n        SectionLabel\\("During a ride"\\)',
+    r'        SectionLabel\("Tripper joystick"\).*?\n        SectionLabel\("During a ride"\)',
     '        SectionLabel("During a ride")',
     js,
     count=1,
