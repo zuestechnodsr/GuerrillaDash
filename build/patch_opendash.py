@@ -2726,8 +2726,8 @@ if '"Tripper display mode"' not in settings_src:
 wifi_file = base/"dash/DashWifiManager.kt"
 wifi_src = wifi_file.read_text()
 wifi_src = wifi_src.replace(
-    '                if (wantConnected) scheduleReconnect()',
-    '                // Vehicle power-off means the rider intentionally lost the dash.\n                // Do not keep the app showing a live wallpaper or reconnect loop.\n                wantConnected = false\n                reconnectJob?.cancel()\n                _state.value = WifiState(status = WifiConnStatus.IDLE)'
+    '                // Vehicle power-off means the rider intentionally lost the dash.\\n                // Do not keep the app showing a live wallpaper or reconnect loop.\\n                wantConnected = false\\n                reconnectJob?.cancel()\\n                _state.value = WifiState(status = WifiConnStatus.IDLE)',
+    '                if (wantConnected) scheduleReconnect()'
 )
 wifi_file.write_text(wifi_src)
 
