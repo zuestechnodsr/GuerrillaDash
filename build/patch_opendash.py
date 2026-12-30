@@ -4379,3 +4379,59 @@ needle = "                append(wallpaperFrameRevision)\n"
 if needle in vm_src and "append(android.os.SystemClock.elapsedRealtime() / 1000L)" not in vm_src:
     vm_src = vm_src.replace(needle, needle + "                append(android.os.SystemClock.elapsedRealtime() / 1000L)\n", 1)
     vm_file.write_text(vm_src)
+
+
+# ── Detect Tripper power-off / Wi-Fi disappearance and stop the stale stream ──
+# Android's NetworkCallback.onLost is the reliable signal that the requested dash
+# hotspot has vanished. Do not loop forever requesting a hotspot after the bike is
+# switched off; publish a clear terminal state and let DashViewModel tear down UDP.
+wifi_file = base/"dash/DashWifiManager.kt"
+wifi_src = wifi_file.read_text()
+old_lost = """            override fun onLost(network: Network) {
+                DebugLog.w(TAG) { "WiFi link lost — reconnecting in ${RECONNECT_DELAY}ms" }
+                this@DashWifiManager.network = null
+                _state.value = WifiState(
+                    status = WifiConnStatus.REQUESTING,
+                    ssid   = pendingSsid,
+                    error  = "Link lost — reconnecting…",
+                )
+                if (wantConnected) scheduleReconnect()
+            }"""
+new_lost = """            override fun onLost(network: Network) {
+                DebugLog.w(TAG) { "Dash WiFi disappeared — stopping session (bike may be powered off)" }
+                this@DashWifiManager.network = null
+                // A vanished Tripper hotspot is treated as a disconnected ride, not as
+                // a request to keep waking/re-requesting Wi-Fi after the bike is off.
+                wantConnected = false
+                reconnectJob?.cancel()
+                _state.value = WifiState(
+                    status = WifiConnStatus.ERROR,
+                    ssid   = pendingSsid,
+                    error  = "Tripper disconnected — bike Wi-Fi is no longer available. The bike may have been switched off.",
+                )
+            }"""
+if old_lost not in wifi_src:
+    raise SystemExit("DashWifiManager onLost block changed; refusing unsafe patch")
+wifi_file.write_text(wifi_src.replace(old_lost, new_lost, 1))
+
+vm_file = base/"viewmodel/DashViewModel.kt"
+vm_src = vm_file.read_text()
+old_error = """                    WifiConnStatus.ERROR -> { _ui.value = _ui.value.copy(errorMessage = ws.error); refreshStage() }"""
+new_error = """                    WifiConnStatus.ERROR -> {
+                        // The dash hotspot vanished (commonly because the bike was switched off).
+                        // Stop streaming/recording immediately and expose the reason on the UI.
+                        userWantsConnection = false
+                        stopRecording()
+                        teardown()
+                        session.disconnect()
+                        location.stop()
+                        DashKeepAliveService.stop(getApplication())
+                        _ui.value = _ui.value.copy(
+                            stage = ConnStage.OFFLINE,
+                            errorMessage = ws.error ?: "Tripper disconnected",
+                        )
+                        refreshStage()
+                    }"""
+if old_error not in vm_src:
+    raise SystemExit("DashViewModel Wi-Fi ERROR collector changed; refusing patch")
+vm_file.write_text(vm_src.replace(old_error, new_error, 1))
