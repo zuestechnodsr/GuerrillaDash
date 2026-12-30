@@ -3954,10 +3954,10 @@ if "daikichiMusicHoldCode" not in vm_src:
     vm_file.write_text(vm_src)
 
 
-# ── Daikichi Smart FPS adaptive controller (4..24; +4 up, -2/-3 down) ──
+# ── Daikichi Smart FPS adaptive controller (4..12; +/-4 only) ──
 enc_file = base/"dash/video/DashEncoder.kt"
 enc_src = enc_file.read_text()
-enc_src = enc_src.replace("const val FPS     = 4", "const val FPS     = 24", 1)
+enc_src = enc_src.replace("const val FPS     = 4", "const val FPS     = 12", 1)
 enc_file.write_text(enc_src)
 
 vm_file = base/"viewmodel/DashViewModel.kt"
@@ -3976,8 +3976,8 @@ if "private var daikichiSmartFps" not in vm_src:
     )
     helper_anchor = "    private fun tick() {"
     helper = """
-    // Local feedback controller. It measures encode/drain time against the current
-    // frame budget, reacts to sustained pressure, and ramps up slowly.
+    // Conservative local pacing controller. It does not claim dash-side ACK feedback.
+    // Only 4, 8 and 12 FPS are used; every adjustment is exactly four FPS.
     private fun updateDaikichiSmartFps(workMs: Long, loopMs: Long) {
         val now = android.os.SystemClock.elapsedRealtime()
         daikichiFpsWindowFrames++
@@ -3987,35 +3987,28 @@ if "private var daikichiSmartFps" not in vm_src:
 
         val samples = daikichiFpsWindowFrames.coerceAtLeast(1)
         val avgWork = daikichiFpsWindowWorkMs.toDouble() / samples
-        val currentFps = daikichiSmartFps.coerceIn(4, 24)
-        val frameBudgetMs = 1000.0 / currentFps
-        val thermalHot = _ui.value.thermal.contains("HOT", ignoreCase = true) ||
-            _ui.value.thermal.contains("CRITICAL", ignoreCase = true)
-        // Count sustained pressure relative to the current frame budget.
-        val pressured = avgWork >= frameBudgetMs * 0.82 || loopMs >= frameBudgetMs * 1.25
-        val severe = thermalHot || avgWork >= frameBudgetMs * 1.45 || loopMs >= frameBudgetMs * 2.0
-        val moderate = !severe && pressured
+        val frameBudgetMs = 1000.0 / daikichiSmartFps.coerceIn(4, 12)
+        val thermal = _ui.value.thermal.uppercase()
+        val hot = thermal.contains("HOT") || thermal.contains("CRITICAL") ||
+            thermal.contains("SEVERE") || thermal.contains("EMERGENCY")
+        val pressured = avgWork >= frameBudgetMs * 0.80 || loopMs >= frameBudgetMs * 1.25
 
-        when {
-            severe -> {
-                daikichiSmartFps = (daikichiSmartFps - 3).coerceAtLeast(4)
-                daikichiFpsStableWindows = 0
-                daikichiFpsLastAdjustment = now
-            }
-            moderate -> {
-                daikichiSmartFps = (daikichiSmartFps - 2).coerceAtLeast(4)
-                daikichiFpsStableWindows = 0
-                daikichiFpsLastAdjustment = now
-            }
-            avgWork < frameBudgetMs * 0.45 && loopMs < frameBudgetMs * 0.70 && !thermalHot -> daikichiFpsStableWindows++
-            else -> daikichiFpsStableWindows = 0
-        }
-
-        // Require three consecutive healthy windows and a cooldown before ramping up.
-        if (daikichiFpsStableWindows >= 3 && now - daikichiFpsLastAdjustment >= 15000L) {
-            daikichiSmartFps = (daikichiSmartFps + 4).coerceAtMost(24)
+        if (hot || pressured) {
+            daikichiSmartFps = (daikichiSmartFps - 4).coerceAtLeast(4)
             daikichiFpsStableWindows = 0
             daikichiFpsLastAdjustment = now
+        } else if (avgWork < frameBudgetMs * 0.45 && loopMs < frameBudgetMs * 0.70) {
+            daikichiFpsStableWindows++
+            if (daikichiFpsStableWindows >= 3 &&
+                daikichiSmartFps < 12 &&
+                now - daikichiFpsLastAdjustment >= 15000L
+            ) {
+                daikichiSmartFps = (daikichiSmartFps + 4).coerceAtMost(12)
+                daikichiFpsStableWindows = 0
+                daikichiFpsLastAdjustment = now
+            }
+        } else {
+            daikichiFpsStableWindows = 0
         }
         daikichiFpsWindowStarted = now
         daikichiFpsWindowFrames = 0
@@ -4026,7 +4019,6 @@ if "private var daikichiSmartFps" not in vm_src:
     if helper_anchor not in vm_src: raise SystemExit("Smart FPS insertion point missing")
     vm_src = vm_src.replace(helper_anchor, helper + helper_anchor, 1)
 
-    # Instrument the existing stream loop without changing packet/codec lifecycle.
     vm_src = vm_src.replace(
         """                try {
                     tick()
@@ -4040,7 +4032,6 @@ if "private var daikichiSmartFps" not in vm_src:
         """                val loopStarted = android.os.SystemClock.elapsedRealtime()
                 try {
                     tick()
-                    // Encoder is configured for 24 FPS; adaptive pacing controls actual feed rate.
                     val bmp = frameBitmap
                     val enc = encoder
                     var workMs = 0L
@@ -4055,7 +4046,7 @@ if "private var daikichiSmartFps" not in vm_src:
     )
     vm_src = vm_src.replace(
         "delay(1000L / (if (camMoving) FPS_MOVING else FPS_IDLE))",
-        "delay(1000L / daikichiSmartFps.coerceIn(4, 24))",
+        "delay(1000L / daikichiSmartFps.coerceIn(4, 12))",
         1
     )
     vm_file.write_text(vm_src)
