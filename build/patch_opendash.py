@@ -3694,11 +3694,9 @@ tile_src = tile_src.replace(
         // OpenStreetMap's standard raster endpoint is the no-key fallback.
         private const val MAPTILER_URL =
             "https://api.maptiler.com/maps/streets-v2/256/%d/%d/%d.png?key=%s"
-        private const val CARTO_URL =
-            "https://basemaps.cartocdn.com/rastertiles/voyager/%d/%d/%d.png"
         private const val OSM_URL =
             "https://tile.openstreetmap.org/%d/%d/%d.png"
-        private const val USER_AGENT = "Daikichi/1.0.1 (Android; motorcycle navigation)"'''
+        private const val USER_AGENT = "Daikichi/1.0.2 (Android; motorcycle navigation)"'''
 )
 tile_src = tile_src.replace('File(context.cacheDir, "tiles_gmaps")', 'File(context.cacheDir, "tiles_maptiler_osm")')
 tile_src = tile_src.replace(
@@ -3728,8 +3726,7 @@ tile_fetch_new = '''            val apiKey = com.example.opendash.BuildConfig.MA
             val encodedKey = java.net.URLEncoder.encode(apiKey, "UTF-8")
             val urls = buildList {
                 if (apiKey.isNotBlank()) add(MAPTILER_URL.format(z, x, safeY, encodedKey))
-                // CARTO Voyager is a second road-rich fallback when MapTiler is unavailable.
-                add(CARTO_URL.format(z, x, safeY))
+                // OpenStreetMap is the no-key fallback when MapTiler fails.
                 add(OSM_URL.format(z, x, safeY))
             }
             var bitmap: Bitmap? = null
