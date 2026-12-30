@@ -4642,3 +4642,107 @@ vm_src = vm_src.replace(
     'daikichiSelectedCallIndex = (daikichiSelectedCallIndex + 1).coerceAtMost((daikichiCallHistoryCache.size - 3).coerceAtLeast(0))'
 )
 vm_file.write_text(vm_src)
+
+
+# ── Daikichi 1.0.3 reliability: tolerate temporary background Wi-Fi loss ──
+# Android may revoke/recreate a WifiNetworkSpecifier request while the screen
+# locks or another app is foregrounded. Treat onLost as transient and reconnect;
+# only stop after bounded onUnavailable retries (e.g. bike hotspot truly gone).
+wifi_file = base/"dash/DashWifiManager.kt"
+wifi_src = wifi_file.read_text()
+wifi_src = wifi_src.replace(
+    "    private var resolvedSsid: String? = null",
+    "    private var resolvedSsid: String? = null\n    private var unavailableRetries = 0",
+    1
+)
+wifi_src = wifi_src.replace(
+    "                reconnectJob?.cancel()\n                // SSID is read in onCapabilitiesChanged",
+    "                reconnectJob?.cancel()\n                unavailableRetries = 0\n                // SSID is read in onCapabilitiesChanged",
+    1
+)
+old_unavailable = """            override fun onUnavailable() {
+                DebugLog.w(TAG) { "WiFi unavailable — SSID not found or user declined" }
+                this@DashWifiManager.network = null
+                _state.value = WifiState(
+                    status = WifiConnStatus.ERROR,
+                    ssid   = pendingSsid,
+                    error  = "Could not connect to '$pendingSsid' — network not found or wrong password",
+                )
+                // Don't auto-retry onUnavailable; user must try again
+                wantConnected = false
+            }"""
+new_unavailable = """            override fun onUnavailable() {
+                this@DashWifiManager.network = null
+                if (wantConnected && unavailableRetries < 5) {
+                    unavailableRetries++
+                    DebugLog.w(TAG) { "WiFi temporarily unavailable; retry $unavailableRetries/5" }
+                    _state.value = WifiState(
+                        status = WifiConnStatus.REQUESTING,
+                        ssid = pendingSsid,
+                        error = "Temporarily waiting for Tripper Wi-Fi…",
+                    )
+                    scheduleReconnect()
+                } else {
+                    DebugLog.w(TAG) { "WiFi unavailable — retries exhausted or user disconnected" }
+                    _state.value = WifiState(
+                        status = WifiConnStatus.ERROR,
+                        ssid = pendingSsid,
+                        error = "Tripper Wi-Fi unavailable after retries — check that the bike is on",
+                    )
+                    wantConnected = false
+                }
+            }"""
+if old_unavailable in wifi_src:
+    wifi_src = wifi_src.replace(old_unavailable, new_unavailable, 1)
+old_lost = """            override fun onLost(network: Network) {
+                DebugLog.w(TAG) { "Dash WiFi disappeared — stopping session (bike may be powered off)" }
+                this@DashWifiManager.network = null
+                // A vanished Tripper hotspot is treated as a disconnected ride, not as
+                // a request to keep waking/re-requesting Wi-Fi after the bike is off.
+                wantConnected = false
+                reconnectJob?.cancel()
+                _state.value = WifiState(
+                    status = WifiConnStatus.ERROR,
+                    ssid   = pendingSsid,
+                    error  = "Tripper disconnected — bike Wi-Fi is no longer available. The bike may have been switched off.",
+                )
+            }"""
+new_lost = """            override fun onLost(network: Network) {
+                DebugLog.w(TAG) { "Tripper Wi-Fi lost — retaining session intent and reconnecting" }
+                this@DashWifiManager.network = null
+                _state.value = WifiState(
+                    status = WifiConnStatus.REQUESTING,
+                    ssid = pendingSsid,
+                    error = "Tripper link interrupted — reconnecting…",
+                )
+                if (wantConnected) scheduleReconnect()
+            }"""
+if old_lost in wifi_src:
+    wifi_src = wifi_src.replace(old_lost, new_lost, 1)
+wifi_file.write_text(wifi_src)
+
+vm_file = base/"viewmodel/DashViewModel.kt"
+vm_src = vm_file.read_text()
+old_error = """                    WifiConnStatus.ERROR -> {
+                        // The dash hotspot vanished (commonly because the bike was switched off).
+                        // Stop streaming/recording immediately and expose the reason on the UI.
+                        userWantsConnection = false
+                        stopRecording()
+                        teardown()
+                        session.disconnect()
+                        location.stop()
+                        DashKeepAliveService.stop(getApplication())
+                        _ui.value = _ui.value.copy(
+                            stage = ConnStage.OFFLINE,
+                            errorMessage = ws.error ?: "Tripper disconnected",
+                        )
+                        refreshStage()
+                    }"""
+new_error = """                    WifiConnStatus.ERROR -> {
+                        // A terminal ERROR is reached only after bounded reconnect attempts.
+                        _ui.value = _ui.value.copy(errorMessage = ws.error ?: "Tripper Wi-Fi unavailable")
+                        refreshStage()
+                    }"""
+if old_error in vm_src:
+    vm_src = vm_src.replace(old_error, new_error, 1)
+vm_file.write_text(vm_src)
