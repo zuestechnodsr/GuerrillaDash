@@ -4521,3 +4521,124 @@ if start < 0 or end < 0:
     raise SystemExit("Could not locate Calls renderer boundaries for 1.0.2 UI update")
 vm_src = vm_src[:start] + calls_renderer + "\n" + vm_src[end:]
 vm_file.write_text(vm_src)
+
+
+# ── Daikichi 1.0.3: continuous three-row call list and exit-nav joystick fix ──
+vm_file = base/"viewmodel/DashViewModel.kt"
+vm_src = vm_file.read_text()
+
+# Preserve the dash's live button session after Exit Navigation. Return to free-roam
+# map mode instead of locking the launcher, so joystick events remain actionable.
+vm_src = vm_src.replace(
+    'if (action == "EXIT") { exitNavigation(); tripperMode = "LOCK"; showMusicScreen = false }',
+    'if (action == "EXIT") { exitNavigation(); tripperMode = "MAP"; showMusicScreen = false }'
+)
+
+# Retain a useful rolling call-log window, rather than truncating the data to four.
+vm_src = vm_src.replace('while (it.moveToNext() && rows.size < 4)', 'while (it.moveToNext() && rows.size < 50)')
+
+# Replace the renderer with three visible rows. Left/right scroll through the full
+# call history (clamped at the ends); each entry displays both contact and number.
+calls_renderer = r'''    private fun drawDaikichiCallsScreen(canvas: Canvas, caller: String?) {
+        val w = canvas.width.toFloat()
+        val h = canvas.height.toFloat()
+        canvas.drawColor(0xFF080D16.toInt())
+        val panel = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF172333.toInt() }
+        canvas.drawRoundRect(12f, 10f, w-12f, h-10f, 16f, 16f, panel)
+
+        val history = daikichiRecentCallHistory()
+        val numbers = daikichiRecentCallNumbers
+        val activeNavigation = route != null
+        val left = if (activeNavigation) w*0.49f else 22f
+        val right = w-20f
+        val contentWidth = right-left
+        launcherTextPaint.textAlign = android.graphics.Paint.Align.CENTER
+        launcherTextPaint.color = android.graphics.Color.WHITE
+        launcherTextPaint.textSize = if (activeNavigation) 18f else 23f
+        launcherTextPaint.isFakeBoldText = true
+        canvas.drawText("CALLS", if (activeNavigation) (left+right)/2f else w/2f, h*0.13f, launcherTextPaint)
+        launcherTextPaint.isFakeBoldText = false
+
+        val visibleCount = 3
+        val maxStart = (history.size-visibleCount).coerceAtLeast(0)
+        val startIndex = daikichiSelectedCallIndex.coerceIn(0, maxStart)
+        daikichiSelectedCallIndex = startIndex
+        val rowTop = h*0.34f
+        val rowHeight = h*0.19f
+        val textLeft = left+34f
+        val textWidth = contentWidth-48f
+
+        fun fit(value: String, paint: android.graphics.Paint, width: Float): String {
+            var result = value
+            while (result.isNotEmpty() && paint.measureText(result) > width) result = result.dropLast(1)
+            return if (result == value) result else result.trimEnd() + "…"
+        }
+
+        repeat(visibleCount) { slot ->
+            val index = startIndex+slot
+            if (index >= history.size) return@repeat
+            val parts = history[index].split("  ·  ")
+            val kind = parts.getOrNull(0).orEmpty()
+            val contact = parts.getOrNull(1)?.takeIf { it.isNotBlank() } ?: "Unknown"
+            val time = parts.getOrNull(2).orEmpty()
+            val number = numbers.getOrNull(index)?.takeIf { it.isNotBlank() } ?: "Number unavailable"
+            val y = rowTop+slot*rowHeight
+            if (slot == 0) {
+                val hi = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF245A83.toInt() }
+                canvas.drawRoundRect(left+4f, y-20f, right, y+rowHeight-8f, 7f, 7f, hi)
+            }
+            val arrow = when (kind) {
+                "Incoming" -> "↙"
+                "Outgoing" -> "↗"
+                "Rejected", "Missed", "Blocked" -> "↘"
+                else -> "•"
+            }
+            launcherTextPaint.textAlign = android.graphics.Paint.Align.CENTER
+            launcherTextPaint.textSize = 22f
+            launcherTextPaint.color = when (kind) {
+                "Incoming" -> 0xFF55D69E.toInt()
+                "Outgoing" -> 0xFF62C5FF.toInt()
+                else -> 0xFFFF7777.toInt()
+            }
+            canvas.drawText(arrow, left+18f, y+5f, launcherTextPaint)
+            launcherTextPaint.textAlign = android.graphics.Paint.Align.LEFT
+            launcherTextPaint.color = android.graphics.Color.WHITE
+            launcherTextPaint.textSize = if (activeNavigation) 13f else 15f
+            launcherTextPaint.isFakeBoldText = true
+            canvas.drawText(fit(contact, launcherTextPaint, textWidth), textLeft, y-2f, launcherTextPaint)
+            launcherTextPaint.isFakeBoldText = false
+            launcherMutedPaint.textAlign = android.graphics.Paint.Align.LEFT
+            launcherMutedPaint.textSize = if (activeNavigation) 9f else 11f
+            canvas.drawText(fit(number, launcherMutedPaint, textWidth), textLeft, y+15f, launcherMutedPaint)
+            launcherMutedPaint.textSize = 8f
+            canvas.drawText(fit(time, launcherMutedPaint, textWidth), textLeft, y+29f, launcherMutedPaint)
+        }
+
+        launcherMutedPaint.textAlign = android.graphics.Paint.Align.CENTER
+        launcherMutedPaint.textSize = 9f
+        canvas.drawText(
+            if (history.isEmpty()) "NO RECENT CALLS" else "${startIndex+1}-${(startIndex+visibleCount).coerceAtMost(history.size)} OF ${history.size}",
+            (left+right)/2f, h-48f, launcherMutedPaint
+        )
+        canvas.drawText("LEFT / RIGHT · SCROLL     CENTRE · CALL", (left+right)/2f, h-31f, launcherMutedPaint)
+        canvas.drawText("UP · BACK", (left+right)/2f, h-17f, launcherMutedPaint)
+        launcherTextPaint.textAlign = android.graphics.Paint.Align.LEFT
+        launcherTextPaint.color = android.graphics.Color.WHITE
+    }
+'''
+start = vm_src.find("    private fun drawDaikichiCallsScreen(canvas: Canvas, caller: String?) {")
+end = vm_src.find("    private fun drawDaikichiConfirmation(", start)
+if start < 0 or end < 0:
+    raise SystemExit("Calls renderer boundaries missing for 1.0.3")
+vm_src = vm_src[:start] + calls_renderer + "\n" + vm_src[end:]
+
+# Continuous scrolling, not modulo-four cycling.
+vm_src = vm_src.replace(
+    'daikichiSelectedCallIndex = (daikichiSelectedCallIndex + 3) % 4',
+    'daikichiSelectedCallIndex = (daikichiSelectedCallIndex - 1).coerceAtLeast(0)'
+)
+vm_src = vm_src.replace(
+    'daikichiSelectedCallIndex = (daikichiSelectedCallIndex + 1) % 4',
+    'daikichiSelectedCallIndex = (daikichiSelectedCallIndex + 1).coerceAtMost((daikichiCallHistoryCache.size - 3).coerceAtLeast(0))'
+)
+vm_file.write_text(vm_src)
