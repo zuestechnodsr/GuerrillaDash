@@ -4825,13 +4825,13 @@ Privacy: no GPS coordinates, contact details, passwords or authentication tokens
     }
 }
 ''')
-app=base.parent/"OpenDashApplication.kt"
+app=base/"OpenDashApplication.kt"
 s=app.read_text()
 if "DaikichiDiagnostics.install" not in s:
     s=s.replace("        super.onCreate()","        super.onCreate()\\n        com.example.opendash.diagnostics.DaikichiDiagnostics.install(this)",1)
 app.write_text(s)
 
-main=base.parent/"MainActivity.kt"
+main=base/"MainActivity.kt"
 s=main.read_text()
 s=s.replace("        super.onCreate(savedInstanceState)", '        super.onCreate(savedInstanceState)\\n        com.example.opendash.diagnostics.DaikichiDiagnostics.record(this, "LIFECYCLE", "MainActivity onCreate")', 1)
 s=s.replace("    override fun onNewIntent(intent: Intent) {", '    override fun onStart() { super.onStart(); com.example.opendash.diagnostics.DaikichiDiagnostics.record(this, "LIFECYCLE", "MainActivity onStart") }\\n    override fun onStop() { com.example.opendash.diagnostics.DaikichiDiagnostics.record(this, "LIFECYCLE", "MainActivity onStop"); super.onStop() }\\n    override fun onTrimMemory(level: Int) { super.onTrimMemory(level); com.example.opendash.diagnostics.DaikichiDiagnostics.record(this, "MEMORY", "onTrimMemory level=$level") }\\n\\n    override fun onNewIntent(intent: Intent) {', 1)
