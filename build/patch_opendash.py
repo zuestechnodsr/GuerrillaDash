@@ -4839,7 +4839,7 @@ main.write_text(s)
 
 settings=base/"ui/screens/SettingsScreen.kt"
 s=settings.read_text()
-anchor='''                MoreRow(OpenDashIcons.Dash, "About", "OpenDash v${BuildConfig.VERSION_NAME}", onClick = { page = MorePage.ABOUT })'''
+anchor='''                MoreRow(OpenDashIcons.Flag, "License", "Open source notices", last = true, onClick = { page = MorePage.LICENSE })'''
 insert='''                MoreRow(
                     OpenDashIcons.Flag,
                     "Diagnostics report",
@@ -4847,8 +4847,8 @@ insert='''                MoreRow(
                     onClick = { com.example.opendash.diagnostics.DaikichiDiagnostics.share(ctx) },
                 )
                 SettingsDivider(Modifier.padding(horizontal = 6.dp))
-                MoreRow(OpenDashIcons.Dash, "About", "OpenDash v${BuildConfig.VERSION_NAME}", onClick = { page = MorePage.ABOUT })'''
-if s.count(anchor)!=1: raise SystemExit("Diagnostics insertion point not unique")
+                MoreRow(OpenDashIcons.Flag, "License", "Open source notices", last = true, onClick = { page = MorePage.LICENSE })'''
+if s.count(anchor)!=1: raise SystemExit("Diagnostics insertion point not unique after settings cleanup")
 settings.write_text(s.replace(anchor,insert,1))
 
 wifi=base/"dash/DashWifiManager.kt"
