@@ -4833,8 +4833,8 @@ app.write_text(s)
 
 main=base.parent/"MainActivity.kt"
 s=main.read_text()
-s=s.replace("        super.onCreate(savedInstanceState)","        super.onCreate(savedInstanceState)\\n        com.example.opendash.diagnostics.DaikichiDiagnostics.record(this, \\"LIFECYCLE\\", \\"MainActivity onCreate\\")",1)
-s=s.replace("    override fun onNewIntent(intent: Intent) {","    override fun onStart() { super.onStart(); com.example.opendash.diagnostics.DaikichiDiagnostics.record(this, \\"LIFECYCLE\\", \\"MainActivity onStart\\") }\\n    override fun onStop() { com.example.opendash.diagnostics.DaikichiDiagnostics.record(this, \\"LIFECYCLE\\", \\"MainActivity onStop\\"); super.onStop() }\\n    override fun onTrimMemory(level: Int) { super.onTrimMemory(level); com.example.opendash.diagnostics.DaikichiDiagnostics.record(this, \\"MEMORY\\", \\"onTrimMemory level=$level\\") }\\n\\n    override fun onNewIntent(intent: Intent) {",1)
+s=s.replace("        super.onCreate(savedInstanceState)", '        super.onCreate(savedInstanceState)\\n        com.example.opendash.diagnostics.DaikichiDiagnostics.record(this, "LIFECYCLE", "MainActivity onCreate")', 1)
+s=s.replace("    override fun onNewIntent(intent: Intent) {", '    override fun onStart() { super.onStart(); com.example.opendash.diagnostics.DaikichiDiagnostics.record(this, "LIFECYCLE", "MainActivity onStart") }\\n    override fun onStop() { com.example.opendash.diagnostics.DaikichiDiagnostics.record(this, "LIFECYCLE", "MainActivity onStop"); super.onStop() }\\n    override fun onTrimMemory(level: Int) { super.onTrimMemory(level); com.example.opendash.diagnostics.DaikichiDiagnostics.record(this, "MEMORY", "onTrimMemory level=$level") }\\n\\n    override fun onNewIntent(intent: Intent) {', 1)
 main.write_text(s)
 
 settings=base/"ui/screens/SettingsScreen.kt"
