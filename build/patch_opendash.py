@@ -4746,3 +4746,128 @@ new_error = """                    WifiConnStatus.ERROR -> {
 if old_error in vm_src:
     vm_src = vm_src.replace(old_error, new_error, 1)
 vm_file.write_text(vm_src)
+
+
+# Daikichi 1.0.4: rolling 24-hour diagnostic export.
+diag = base/"diagnostics/DaikichiDiagnostics.kt"
+diag.parent.mkdir(parents=True, exist_ok=True)
+diag.write_text(r'''package com.example.opendash.diagnostics
+import android.app.ActivityManager
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.Debug
+import androidx.core.content.FileProvider
+import com.example.opendash.BuildConfig
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+
+object DaikichiDiagnostics {
+    private const val DAY = 86400000L
+    private val lock = Any()
+    private fun file(c: Context) = File(c.filesDir, "daikichi-events.log")
+    fun record(c: Context, category: String, message: String) {
+        val line = "${System.currentTimeMillis()}|${category.take(32)}|${message.replace(Regex("[\\\\r\\\\n]+"), " ").take(1200)}\\\\n"
+        synchronized(lock) { runCatching {
+            val f=file(c); f.appendText(line)
+            val cutoff=System.currentTimeMillis()-DAY
+            val keep=f.readLines().filter { (it.substringBefore('|').toLongOrNull() ?: 0L) >= cutoff }.takeLast(12000)
+            f.writeText(if(keep.isEmpty()) "" else keep.joinToString("\\\\n", postfix="\\\\n"))
+        } }
+    }
+    fun install(c: Context) {
+        val app=c.applicationContext
+        val old=Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, error ->
+            record(app,"FATAL","${thread.name}: ${error.javaClass.name}: ${error.message}")
+            error.stackTraceToString().lineSequence().take(180).forEach { record(app,"STACK",it) }
+            old?.uncaughtException(thread,error)
+        }
+        record(app,"APP","Diagnostics active; ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
+    }
+    fun export(c: Context): Uri {
+        record(c,"REPORT","24-hour report requested")
+        val f=File(c.cacheDir,"Daikichi-Diagnostic-${System.currentTimeMillis()}.zip")
+        val am=c.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+        val mem=ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }
+        val summary="""Daikichi 24-hour diagnostic report
+Generated: ${SimpleDateFormat("yyyy-MM-dd HH:mm:ss z",Locale.US).format(Date())}
+Version: ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})
+Device: ${Build.MANUFACTURER} ${Build.MODEL}
+Android: ${Build.VERSION.RELEASE} API ${Build.VERSION.SDK_INT}
+ABI: ${Build.SUPPORTED_ABIS.joinToString()}
+Process PSS: ${Debug.getPss()} KB
+Available system memory: ${mem.availMem/1048576} MB; low memory=${mem.lowMemory}
+Log retention: rolling 24 hours
+Privacy: no GPS coordinates, contact details, passwords or authentication tokens intentionally collected.
+"""
+        ZipOutputStream(f.outputStream().buffered()).use { z ->
+            z.putNextEntry(ZipEntry("report-summary.txt")); z.write(summary.toByteArray()); z.closeEntry()
+            z.putNextEntry(ZipEntry("events-last-24-hours.log"))
+            val source=file(c); if(source.exists()) z.write(source.readBytes())
+            z.closeEntry()
+        }
+        return FileProvider.getUriForFile(c,c.packageName+".fileprovider",f)
+    }
+    fun share(c: Context) {
+        val uri=export(c)
+        val send=Intent(Intent.ACTION_SEND).apply {
+            type="application/zip"; putExtra(Intent.EXTRA_STREAM,uri)
+            putExtra(Intent.EXTRA_SUBJECT,"Daikichi 24-hour diagnostic report")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        c.startActivity(Intent.createChooser(send,"Share diagnostic report"))
+    }
+}
+''')
+app=base.parent/"OpenDashApplication.kt"
+s=app.read_text()
+if "DaikichiDiagnostics.install" not in s:
+    s=s.replace("        super.onCreate()","        super.onCreate()\\n        com.example.opendash.diagnostics.DaikichiDiagnostics.install(this)",1)
+app.write_text(s)
+
+main=base.parent/"MainActivity.kt"
+s=main.read_text()
+s=s.replace("        super.onCreate(savedInstanceState)","        super.onCreate(savedInstanceState)\\n        com.example.opendash.diagnostics.DaikichiDiagnostics.record(this, \\"LIFECYCLE\\", \\"MainActivity onCreate\\")",1)
+s=s.replace("    override fun onNewIntent(intent: Intent) {","    override fun onStart() { super.onStart(); com.example.opendash.diagnostics.DaikichiDiagnostics.record(this, \\"LIFECYCLE\\", \\"MainActivity onStart\\") }\\n    override fun onStop() { com.example.opendash.diagnostics.DaikichiDiagnostics.record(this, \\"LIFECYCLE\\", \\"MainActivity onStop\\"); super.onStop() }\\n    override fun onTrimMemory(level: Int) { super.onTrimMemory(level); com.example.opendash.diagnostics.DaikichiDiagnostics.record(this, \\"MEMORY\\", \\"onTrimMemory level=$level\\") }\\n\\n    override fun onNewIntent(intent: Intent) {",1)
+main.write_text(s)
+
+settings=base/"ui/screens/SettingsScreen.kt"
+s=settings.read_text()
+anchor='''        if (page == MorePage.ROOT) {
+            SettingsGroup(padding = 6.dp) {'''
+insert='''        if (page == MorePage.ROOT) {
+            SectionLabel("Diagnostics")
+            SettingsGroup(padding = 6.dp) {
+                MoreRow(
+                    OpenDashIcons.Flag,
+                    "Generate 24-hour diagnostic report",
+                    "Crashes, app events, memory and connection history · ZIP",
+                    last = true,
+                    control = {
+                        OpenDashBtn("Export", onClick = {
+                            runCatching { com.example.opendash.diagnostics.DaikichiDiagnostics.share(ctx) }
+                                .onFailure { com.example.opendash.diagnostics.DaikichiDiagnostics.record(ctx, "REPORT", "Export failed: ${it.javaClass.simpleName}") }
+                        }, variant = BtnVariant.Secondary, size = BtnSize.Sm)
+                    },
+                )
+            }
+            SettingsGroup(padding = 6.dp) {'''
+if s.count(anchor)!=1: raise SystemExit("Diagnostics menu anchor mismatch")
+settings.write_text(s.replace(anchor,insert,1))
+
+wifi=base/"dash/DashWifiManager.kt"
+s=wifi.read_text()
+pairs=[
+('DebugLog.w(TAG) { "Tripper Wi-Fi lost — retaining session intent and reconnecting" }','"Tripper Wi-Fi lost; reconnect scheduled"'),
+('DebugLog.w(TAG) { "WiFi temporarily unavailable; retry $unavailableRetries/5" }','"Wi-Fi unavailable; retry $unavailableRetries/5"'),
+('DebugLog.w(TAG) { "WiFi unavailable — retries exhausted or user disconnected" }','"Wi-Fi unavailable; retry limit reached or disconnected"')]
+for anchor,msg in pairs:
+    if anchor in s:
+        s=s.replace(anchor,anchor+'\\n                com.example.opendash.diagnostics.DaikichiDiagnostics.record(context, "CONNECTION", '+msg+')',1)
+wifi.write_text(s)
