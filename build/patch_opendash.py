@@ -4792,7 +4792,8 @@ object DaikichiDiagnostics {
     }
     fun export(c: Context): Uri {
         record(c,"REPORT","24-hour report requested")
-        val f=File(c.cacheDir,"Daikichi-Diagnostic-${System.currentTimeMillis()}.zip")
+        val exportDir=File(c.cacheDir,"exports").apply { mkdirs() }
+        val f=File(exportDir,"Daikichi-Diagnostic-${System.currentTimeMillis()}.zip")
         val am=c.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
         val mem=ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }
         val summary="""Daikichi 24-hour diagnostic report
