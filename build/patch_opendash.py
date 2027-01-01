@@ -4772,12 +4772,12 @@ object DaikichiDiagnostics {
     private val lock = Any()
     private fun file(c: Context) = File(c.filesDir, "daikichi-events.log")
     fun record(c: Context, category: String, message: String) {
-        val line = "${System.currentTimeMillis()}|${category.take(32)}|${message.replace(Regex("[\\\\r\\\\n]+"), " ").take(1200)}\\\\n"
+        val line = "${System.currentTimeMillis()}|${category.take(32)}|${message.replace(Regex("[\\r\\n]+"), " ").take(1200)}\\n"
         synchronized(lock) { runCatching {
             val f=file(c); f.appendText(line)
             val cutoff=System.currentTimeMillis()-DAY
             val keep=f.readLines().filter { (it.substringBefore('|').toLongOrNull() ?: 0L) >= cutoff }.takeLast(12000)
-            f.writeText(if(keep.isEmpty()) "" else keep.joinToString("\\\\n", postfix="\\\\n"))
+            f.writeText(if(keep.isEmpty()) "" else keep.joinToString("\\n", postfix="\\n"))
         } }
     }
     fun install(c: Context) {
@@ -4828,13 +4828,13 @@ Privacy: no GPS coordinates, contact details, passwords or authentication tokens
 app=base/"OpenDashApplication.kt"
 s=app.read_text()
 if "DaikichiDiagnostics.install" not in s:
-    s=s.replace("        super.onCreate()","        super.onCreate()\\n        com.example.opendash.diagnostics.DaikichiDiagnostics.install(this)",1)
+    s=s.replace("        super.onCreate()","        super.onCreate()\n        com.example.opendash.diagnostics.DaikichiDiagnostics.install(this)",1)
 app.write_text(s)
 
 main=base/"MainActivity.kt"
 s=main.read_text()
-s=s.replace("        super.onCreate(savedInstanceState)", '        super.onCreate(savedInstanceState)\\n        com.example.opendash.diagnostics.DaikichiDiagnostics.record(this, "LIFECYCLE", "MainActivity onCreate")', 1)
-s=s.replace("    override fun onNewIntent(intent: Intent) {", '    override fun onStart() { super.onStart(); com.example.opendash.diagnostics.DaikichiDiagnostics.record(this, "LIFECYCLE", "MainActivity onStart") }\\n    override fun onStop() { com.example.opendash.diagnostics.DaikichiDiagnostics.record(this, "LIFECYCLE", "MainActivity onStop"); super.onStop() }\\n    override fun onTrimMemory(level: Int) { super.onTrimMemory(level); com.example.opendash.diagnostics.DaikichiDiagnostics.record(this, "MEMORY", "onTrimMemory level=$level") }\\n\\n    override fun onNewIntent(intent: Intent) {', 1)
+s=s.replace("        super.onCreate(savedInstanceState)", '        super.onCreate(savedInstanceState)\n        com.example.opendash.diagnostics.DaikichiDiagnostics.record(this, "LIFECYCLE", "MainActivity onCreate")', 1)
+s=s.replace("    override fun onNewIntent(intent: Intent) {", '    override fun onStart() { super.onStart(); com.example.opendash.diagnostics.DaikichiDiagnostics.record(this, "LIFECYCLE", "MainActivity onStart") }\n    override fun onStop() { com.example.opendash.diagnostics.DaikichiDiagnostics.record(this, "LIFECYCLE", "MainActivity onStop"); super.onStop() }\n    override fun onTrimMemory(level: Int) { super.onTrimMemory(level); com.example.opendash.diagnostics.DaikichiDiagnostics.record(this, "MEMORY", "onTrimMemory level=$level") }\n\n    override fun onNewIntent(intent: Intent) {', 1)
 main.write_text(s)
 
 settings=base/"ui/screens/SettingsScreen.kt"
@@ -4859,5 +4859,5 @@ pairs=[
 ('DebugLog.w(TAG) { "WiFi unavailable — retries exhausted or user disconnected" }','"Wi-Fi unavailable; retry limit reached or disconnected"')]
 for anchor,msg in pairs:
     if anchor in s:
-        s=s.replace(anchor,anchor+'\\n                com.example.opendash.diagnostics.DaikichiDiagnostics.record(context, "CONNECTION", '+msg+')',1)
+        s=s.replace(anchor,anchor+'\n                com.example.opendash.diagnostics.DaikichiDiagnostics.record(context, "CONNECTION", '+msg+')',1)
 wifi.write_text(s)
