@@ -4839,7 +4839,24 @@ main.write_text(s)
 
 settings=base/"ui/screens/SettingsScreen.kt"
 s=settings.read_text()
-anchor='''        if (page == MorePage.ROOT) {
+anchor='''            SectionLabel("General")
+            SettingsGroup(padding = 6.dp) {'''
+insert='''            SectionLabel("Diagnostics")
+            SettingsGroup(padding = 6.dp) {
+                MoreRow(
+                    OpenDashIcons.Flag,
+                    "Generate 24-hour diagnostic report",
+                    "Crashes, app events, memory and connection history · ZIP",
+                    last = true,
+                    control = {
+                        OpenDashBtn("Export", onClick = {
+                            runCatching { com.example.opendash.diagnostics.DaikichiDiagnostics.share(ctx) }
+                                .onFailure { com.example.opendash.diagnostics.DaikichiDiagnostics.record(ctx, "REPORT", "Export failed: ${it.javaClass.simpleName}") }
+                        }, variant = BtnVariant.Secondary, size = BtnSize.Sm)
+                    },
+                )
+            }
+            SectionLabel("General")
             SettingsGroup(padding = 6.dp) {'''
 insert='''        if (page == MorePage.ROOT) {
             SectionLabel("Diagnostics")
