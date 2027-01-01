@@ -4839,43 +4839,16 @@ main.write_text(s)
 
 settings=base/"ui/screens/SettingsScreen.kt"
 s=settings.read_text()
-anchor='''            SectionLabel("General")
-            SettingsGroup(padding = 6.dp) {'''
-insert='''            SectionLabel("Diagnostics")
-            SettingsGroup(padding = 6.dp) {
-                MoreRow(
+anchor='''                MoreRow(OpenDashIcons.Dash, "About", "OpenDash v${BuildConfig.VERSION_NAME}", onClick = { page = MorePage.ABOUT })'''
+insert='''                MoreRow(
                     OpenDashIcons.Flag,
-                    "Generate 24-hour diagnostic report",
-                    "Crashes, app events, memory and connection history · ZIP",
-                    last = true,
-                    control = {
-                        OpenDashBtn("Export", onClick = {
-                            runCatching { com.example.opendash.diagnostics.DaikichiDiagnostics.share(ctx) }
-                                .onFailure { com.example.opendash.diagnostics.DaikichiDiagnostics.record(ctx, "REPORT", "Export failed: ${it.javaClass.simpleName}") }
-                        }, variant = BtnVariant.Secondary, size = BtnSize.Sm)
-                    },
+                    "Diagnostics report",
+                    "Export last 24 hours of crash and app logs",
+                    onClick = { com.example.opendash.diagnostics.DaikichiDiagnostics.share(ctx) },
                 )
-            }
-            SectionLabel("General")
-            SettingsGroup(padding = 6.dp) {'''
-insert='''        if (page == MorePage.ROOT) {
-            SectionLabel("Diagnostics")
-            SettingsGroup(padding = 6.dp) {
-                MoreRow(
-                    OpenDashIcons.Flag,
-                    "Generate 24-hour diagnostic report",
-                    "Crashes, app events, memory and connection history · ZIP",
-                    last = true,
-                    control = {
-                        OpenDashBtn("Export", onClick = {
-                            runCatching { com.example.opendash.diagnostics.DaikichiDiagnostics.share(ctx) }
-                                .onFailure { com.example.opendash.diagnostics.DaikichiDiagnostics.record(ctx, "REPORT", "Export failed: ${it.javaClass.simpleName}") }
-                        }, variant = BtnVariant.Secondary, size = BtnSize.Sm)
-                    },
-                )
-            }
-            SettingsGroup(padding = 6.dp) {'''
-if s.count(anchor)!=1: raise SystemExit("Diagnostics menu anchor mismatch")
+                SettingsDivider(Modifier.padding(horizontal = 6.dp))
+                MoreRow(OpenDashIcons.Dash, "About", "OpenDash v${BuildConfig.VERSION_NAME}", onClick = { page = MorePage.ABOUT })'''
+if s.count(anchor)!=1: raise SystemExit("Diagnostics insertion point not unique")
 settings.write_text(s.replace(anchor,insert,1))
 
 wifi=base/"dash/DashWifiManager.kt"
